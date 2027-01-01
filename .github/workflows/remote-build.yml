@@ -18,6 +18,11 @@ on:
         required: false
         default: cache/zela-bin
         type: string
+      target:
+        description: 编译目标（gnu 或 musl 静态）
+        required: false
+        default: gnu
+        type: string
 
 permissions:
   contents: write
@@ -41,11 +46,21 @@ jobs:
       - name: 拉取并编译 zela
         if: inputs.project == 'zela'
         run: |
+          set -e
           mkdir -p bin
           git clone --depth 1 https://github.com/${{ inputs.source_repo }}.git zela-src
-          cargo build --release --manifest-path zela-src/Cargo.toml -p zela-cli
-          strip zela-src/target/release/zela || true
-          cp zela-src/target/release/zela bin/zela-bin
+          if [ "${{ inputs.target }}" = "musl" ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+            rustup target add x86_64-unknown-linux-musl
+            cargo build --release --manifest-path zela-src/Cargo.toml -p zela-cli --target x86_64-unknown-linux-musl
+            BIN=zela-src/target/x86_64-unknown-linux-musl/release/zela
+            strip "$BIN" || true
+          else
+            cargo build --release --manifest-path zela-src/Cargo.toml -p zela-cli
+            BIN=zela-src/target/release/zela
+            strip "$BIN" || true
+          fi
+          cp "$BIN" bin/zela-bin
           ls -lh bin/zela-bin
           file bin/zela-bin
 
