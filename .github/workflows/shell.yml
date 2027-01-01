@@ -28,6 +28,11 @@ permissions:
   contents: write
   actions: write
 
+# 同名会话不抢分支：重复 dispatch 排队等待，不并发写同一份 cmd.json。
+concurrency:
+  group: shell-${{ inputs.session }}
+  cancel-in-progress: false
+
 jobs:
   watch:
     runs-on: ubuntu-latest
@@ -67,7 +72,6 @@ jobs:
           sha256sum ./zela-bin | cut -c1-12
 
       # 值守：ETag 条件请求，304 不计入 REST 配额，故轮询粒度可压到 300ms。
-      # 值守：ETag 条件请求，304 不计入 REST 配额，故轮询粒度可压到 300ms。
       - name: 值守轮询
         env:
           GH_TOKEN: ${{ github.token }}
@@ -75,16 +79,20 @@ jobs:
           SESSION: ${{ inputs.session }}
           POLL_MS: ${{ inputs.poll_ms }}
           IDLE_MIN: ${{ inputs.idle_minutes }}
+          CACHE_HIT: ${{ steps['target-cache'].outputs['cache-hit'] }}
+          CACHE_MATCHED: ${{ steps['target-cache'].outputs['cache-matched-key'] }}
         run: |
           set -e
           cat > /tmp/watch.py <<'PYEOF'
-          import base64, json, os, subprocess, time, urllib.request, urllib.error
+          import base64, hashlib, json, os, subprocess, time, urllib.request, urllib.error
 
           API = "https://api.github.com/repos/" + os.environ["REPO"] + "/contents/"
           BRANCH = "shell/" + os.environ["SESSION"]
           TOKEN = os.environ["GH_TOKEN"]
           POLL = max(0.1, int(os.environ["POLL_MS"]) / 1000)
           IDLE = int(os.environ["IDLE_MIN"]) * 60
+          CACHE_HIT = os.environ.get("CACHE_HIT", "")
+          CACHE_MATCHED = os.environ.get("CACHE_MATCHED", "")
 
           def req(path, method="GET", body=None, etag=None, long=False):
               url = API + path + "?ref=" + BRANCH if "?" not in path else API + path
@@ -141,9 +149,27 @@ jobs:
               if r.returncode: print("push 失败", r.stderr[:200], flush=True); return False, br
               return True, br
 
+          def run_step(st, env, base_cwd):
+              cwd = os.path.join(base_cwd, st.get("cwd") or ".")
+              try:
+                  p = subprocess.run(st["cmd"], shell=True, cwd=cwd, env=env,
+                                     capture_output=True, text=True,
+                                     timeout=st.get("timeout", 900))
+                  return p.returncode, p.stdout, p.stderr
+              except subprocess.TimeoutExpired as e:
+                  return 124, e.stdout or "", "timeout"
+
           etag, last_nonce, deadline = "", "", time.time() + IDLE
+          last_hb = 0.0
           print(f"值守启动: {BRANCH} poll={POLL}s idle={IDLE}s", flush=True)
           while time.time() < deadline:
+              now = time.time()
+              if now - last_hb >= 5:
+                  put_content("heartbeat.json", {
+                      "schema": "hub-heartbeat/1", "session": os.environ["SESSION"],
+                      "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+                      "nonce": last_nonce, "branch": BRANCH})
+                  last_hb = now
               new_etag, raw = get_content("cmd.json", etag)
               if raw is not None:
                   etag = new_etag
@@ -153,28 +179,55 @@ jobs:
                       t0 = time.time()
                       env = dict(os.environ); env.update(d.get("env") or {})
                       cwd = os.path.join(os.getcwd(), d.get("cwd") or ".")
-                      rc, out, err = 0, "", ""
-                      if d.get("cmd"):
-                          try:
-                              p = subprocess.run(d["cmd"], shell=True, cwd=cwd, env=env,
-                                                 capture_output=True, text=True,
-                                                 timeout=d.get("timeout", 900))
-                              rc, out, err = p.returncode, p.stdout, p.stderr
-                          except subprocess.TimeoutExpired as e:
-                              rc, out, err = 124, e.stdout or "", "timeout"
+                      rc, out, err, step_readouts = 0, "", "", []
+
+                      # 反向通道：hub 侧本地文件 → runner。
+                      up = d.get("upload")
+                      if up:
+                          dest = up["path"] if os.path.isabs(up["path"]) else os.path.join(cwd, up["path"])
+                          os.makedirs(os.path.dirname(dest), exist_ok=True)
+                          ub = base64.b64decode(up["content"])
+                          open(dest, "wb").write(ub)
+                          print(f"上传 {up['path']} {len(ub)} 字节", flush=True)
+
+                      # 串式命令：一次提交顺序执行，整体一份读数。
+                      if d.get("steps"):
+                          outs, errs = [], []
+                          for st in d["steps"]:
+                              c, o, e = run_step(st, env, cwd)
+                              outs.append(o); errs.append(e)
+                              step_readouts.append({"cmd": st["cmd"], "exit_code": c})
+                              if c and not d.get("continue_on_error"):
+                                  rc = c; break
+                          out, err = "\n".join(outs), "\n".join(errs)
+                      elif d.get("cmd"):
+                          rc, out, err = run_step(d, env, os.getcwd())
+
                       sha = subprocess.run(["bash","-c","sha256sum ./zela-bin | cut -c1-12"],
                                            capture_output=True, text=True).stdout.strip()
                       rd = {"schema": "hub-cmd-readout/1", "nonce": last_nonce,
                             "exit_code": rc, "stdout": out[-8000:], "stderr": err[-2000:],
                             "elapsed_ms": int((time.time()-t0)*1000),
-                            "bin_sha12": sha, "runner": os.environ.get("RUNNER_OS","")}
-                      # 特殊形状 put：执行命令后把指定文件回传到会话分支的 file 路径。
+                            "bin_sha12": sha, "runner": os.environ.get("RUNNER_OS",""),
+                            "cache_hit": CACHE_HIT, "cache_matched_key": CACHE_MATCHED}
+                      if step_readouts: rd["step_readouts"] = step_readouts
+                      if up:
+                          rd["upload_written"] = True
+                          rd["upload_path"] = up["path"]
+                          rd["upload_size"] = len(ub)
+                          rd["upload_sha12"] = hashlib.sha256(ub).hexdigest()[:12]
+                      # 会话内编译读数：命令含 cargo build 时直接给增量命中与耗时。
+                      probe = d.get("cmd") or " ".join(s["cmd"] for s in (d.get("steps") or []))
+                      if "cargo build" in probe:
+                          rd["compile_seconds"] = round(time.time()-t0, 2)
+                          rd["compile_cache_hit"] = CACHE_HIT
+
+                      # 特殊形状 put：把指定文件回传给 hub。
                       put = d.get("put")
                       if put and rc == 0:
                           fp = put if os.path.isabs(put) else os.path.join(cwd, put)
                           if os.path.isfile(fp):
                               raw = open(fp, "rb").read()
-                              import hashlib
                               if len(raw) <= 1024 * 1024:
                                   ok_put = put_bytes("file", raw)
                                   rd["put_via"] = "contents"
@@ -187,10 +240,9 @@ jobs:
                               rd["put_sha12"] = hashlib.sha256(raw).hexdigest()[:12]
                               rd["put_written"] = ok_put
                               if not ok_put: rc = 2; rd["exit_code"] = 2
-                              rd["elapsed_ms"] = int((time.time()-t0)*1000)
                               print(f"回传 {rd['put_name']} {len(raw)} 字节 via {rd['put_via']} 写回={ok_put}", flush=True)
                           else:
-                              rc = 2; rd["exit_code"] = rc
+                              rc = 2; rd["exit_code"] = 2
                               rd["put_error"] = f"找不到 {fp}"
                       ok = put_content("out.json", rd)
                       print(f"执行 {last_nonce} 用时 {rd['elapsed_ms']} ms 写回={ok}", flush=True)

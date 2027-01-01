@@ -1,0 +1,9 @@
+{
+  "schema": "hub-shape-declaration/1",
+  "note": "命令与回执应当长成的形状；由第三方检查侧复算，hub 只呈现",
+  "cmd.json": "nonce；cmd | steps | upload | put 四选一；cwd；timeout",
+  "out.json": "nonce, exit_code, stdout, stderr, elapsed_ms, bin_sha12, cache_hit；可选 put_* / upload_* / compile_* / step_readouts",
+  "heartbeat.json": "schema, session, at, nonce, branch（5s 粒度，新鲜度阈值 15s）",
+  "file": "小文件原始字节（base64 承载，≤1 MiB）",
+  "cache_branch": "大文件单 blob（orphan 强推，读完即回收）"
+}

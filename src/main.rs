@@ -181,6 +181,48 @@ fn json_scalar(s: &str, key: &str) -> String {
         .next().unwrap_or("").to_string()
 }
 
+/// 解析 "YYYY-MM-DDTHH:MM:SSZ" 到 epoch 秒（纯 std，用于心跳新鲜度）。
+fn iso_epoch(s: &str) -> Option<u64> {
+    let b = s.as_bytes();
+    if b.len() < 19 { return None; }
+    let n = |a: usize, z: usize| -> Option<u64> { s.get(a..z)?.parse().ok() };
+    let (y, m, d) = (n(0,4)?, n(5,7)?, n(8,10)?);
+    let (hh, mm, ss) = (n(11,13)?, n(14,16)?, n(17,19)?);
+    let yy = if m <= 2 { y as i64 - 1 } else { y as i64 };
+    let era = if yy >= 0 { yy } else { yy - 399 } / 400;
+    let yoe = yy - era * 400;
+    let mp = m as i64 + if m > 2 { -3 } else { 9 };
+    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    let secs = days * 86400 + (hh * 3600 + mm * 60 + ss) as i64;
+    if secs < 0 { None } else { Some(secs as u64) }
+}
+
+fn now_epoch() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// 取回文档里某个键的全部标量值（step_readouts 摘要用）。
+fn json_all_scalars(s: &str, key: &str) -> Vec<String> {
+    let pat = format!("\"{}\"", key);
+    let mut out = Vec::new(); let mut off = 0;
+    while let Some(p) = s[off..].find(&pat) {
+        let q = off + p + pat.len();
+        let Some(a) = s[q..].find(':') else { break };
+        let r = s[q+a+1..].trim_start();
+        let v = if let Some(x) = r.strip_prefix('"') {
+            x.find('"').map(|e| x[..e].to_string()).unwrap_or_default()
+        } else {
+            r.split(|c: char| c == ',' || c == '}' || c == ']' || c == '\n' || c.is_whitespace())
+                .next().unwrap_or("").to_string()
+        };
+        out.push(v); off = q + a + 1;
+    }
+    out
+}
+
 fn json_items(s: &str, key: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = s;
@@ -286,6 +328,19 @@ fn doctor() {
     match api("GET", "branches?per_page=100", None) {
         Some(s) => println!("✅ {} 可达，{} 个分支", repo(), s.matches("\"name\"").count()),
         None => println!("⚠ 未探测（缺凭证或网络）"),
+    }
+    if !token().is_empty() {
+        match api("GET", "rate_limit", None) {
+            Some(s) => println!("REST 配额:  core {}/{} 剩余",
+                json_all_scalars(&s, "remaining").first().cloned().unwrap_or_else(|| "?".into()),
+                json_all_scalars(&s, "limit").first().cloned().unwrap_or_else(|| "?".into())),
+            None => println!("REST 配额:  ⚠ 未探测"),
+        }
+        match api("GET", "actions/runs?status=in_progress&per_page=100", None) {
+            Some(s) => println!("并发 run:   {} 个 in_progress",
+                json_all_scalars(&s, "total_count").first().cloned().unwrap_or_else(|| "?".into())),
+            None => println!("并发 run:   ⚠ 未探测"),
+        }
     }
 }
 
@@ -471,14 +526,28 @@ fn shell_open(s: &str) {
         let body = format!("{{\"ref\":\"refs/heads/{}\",\"sha\":\"{}\"}}", br, sha);
         api("POST", "git/refs", Some(&body));
     }
+    let before = api("GET", "actions/runs?per_page=10", None)
+        .map(|x| json_all_scalars(&x, "id")).unwrap_or_default();
     let body = format!("{{\"ref\":\"main\",\"inputs\":{{\"session\":\"{}\",\"poll_ms\":\"300\",\"idle_minutes\":\"20\"}}}}", s);
     match api("POST", "actions/workflows/shell.yml/dispatches", Some(&body)) {
         Some(x) if x.trim().is_empty() => println!("✅ 值守已触发: {}（poll 300ms，idle 20min）", br),
         Some(x) => println!("远端返回: {}", x.trim()),
         None => println!("❌ 触发失败"),
     }
+    // 回读新 run id，供 shell-drop 连带 cancel；找不到就留空，不编造。
+    let mut run_id = String::new();
+    for _ in 0..20 {
+        if let Some(x) = api("GET", "actions/runs?per_page=10", None) {
+            for id in json_all_scalars(&x, "id") {
+                if !before.contains(&id) { run_id = id; break; }
+            }
+        }
+        if !run_id.is_empty() { break; }
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+    }
+    if !run_id.is_empty() { println!("值守 run:   {}", run_id); }
     // 覆盖式会话形状，不写沿革。
-    let txt = format!("{{\n  \"schema\": \"hub-shell/1\",\n  \"session\": \"{}\",\n  \"branch\": \"{}\",\n  \"poll_ms\": 300,\n  \"note\": \"值守 runner 上二进制、源码与 target 常驻；命令经 cmd.json/out.json 往返。\"\n}}\n", s, br);
+    let txt = format!("{{\n  \"schema\": \"hub-shell/1\",\n  \"session\": \"{}\",\n  \"branch\": \"{}\",\n  \"poll_ms\": 300,\n  \"run_id\": \"{}\",\n  \"note\": \"值守 runner 上二进制、源码与 target 常驻；命令经 cmd.json/out.json 往返；__put 特殊命令回传文件。\"\n}}\n", s, br, run_id);
     let _ = fs::write(root().join("bin/shell.json"), &txt);
     println!("会话形状: bin/shell.json");
 }
@@ -522,6 +591,10 @@ fn shell_run(cmd: &str, cwd: &str) {
     if let Some(rest) = cmd.strip_prefix("__put ") {
         return shell_get(rest.trim(), "");
     }
+    if let Some(rest) = cmd.strip_prefix("__send ") {
+        let mut it = rest.trim().split_whitespace();
+        return shell_send(it.next().unwrap_or(""), it.next().unwrap_or(""));
+    }
     let br = shell_branch(&session());
     let nonce = shell_nonce(cmd);
     let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"{}\",\"cwd\":\"{}\",\"timeout\":900}}",
@@ -534,6 +607,10 @@ fn shell_run(cmd: &str, cwd: &str) {
     println!("往返        {} ms（含提交、轮询、写回）", t0.elapsed().as_millis());
     println!("bin_sha12   {}", json_scalar(&t, "bin_sha12"));
     println!("runner      {}", json_scalar(&t, "runner"));
+    if !json_scalar(&t, "compile_seconds").is_empty() {
+        println!("编译读数    cache_hit {} / 耗时 {}s（会话内，无需 build-readout）",
+            json_scalar(&t, "cache_hit"), json_scalar(&t, "compile_seconds"));
+    }
     let out = json_str(&t, "stdout").replace("\\n", "\n").replace("\\\"", "\"");
     let err = json_str(&t, "stderr").replace("\\n", "\n");
     if !out.trim().is_empty() { println!("\n--- stdout ---\n{}", out.trim_end()); }
@@ -599,11 +676,129 @@ fn shell_get(remote: &str, local: &str) {
     }
 }
 
+/// 存活探测：读心跳形状的新鲜度，不提交命令、不打扰值守。
+fn shell_which() {
+    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    let cfg = read("bin/shell.json");
+    let sess = session();
+    let br = shell_branch(&sess);
+    println!("## hub which — {}\n", br);
+    println!("session     {}", sess);
+    println!("run_id      {}", json_str(&cfg, "run_id"));
+    match api_raw(&format!("contents/heartbeat.json?ref={}", br)) {
+        Some(b) => {
+            let t = String::from_utf8_lossy(&b).into_owned();
+            let at = json_str(&t, "at");
+            let age = iso_epoch(&at).map(|x| now_epoch().saturating_sub(x));
+            match age {
+                Some(a) if a <= 15 => println!("值守        ✅ 在线（心跳 {}s 前 / 5s 粒度）", a),
+                Some(a) => println!("值守        ⚠ 心跳已停 {}s，可能空闲退出", a),
+                None => println!("值守        ⚠ 心跳时间不可解析: {}", at),
+            }
+            println!("last_nonce  {}", json_str(&t, "nonce"));
+            println!("心跳形状    {}", json_str(&t, "schema"));
+        },
+        None => {
+            println!("值守        ⚠ 无心跳形状（会话未启动或已空闲退出）");
+            println!("下一步      hub shell {}", sess);
+        }
+    }
+}
+
+/// 反向通道：本地文件 → 值守 runner。与 __put 对称。
+fn shell_send(local: &str, remote: &str) {
+    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    if local.is_empty() { println!("用法: hub send <本地文件> [远端路径]"); return; }
+    let bytes = match fs::read(root().join(local)) {
+        Ok(b) => b,
+        Err(_) => match fs::read(local) { Ok(b) => b, Err(_) => { println!("❌ 读不到本地文件 {}", local); return; } }
+    };
+    if bytes.len() > 1024 * 1024 {
+        println!("❌ 拒收：{} 字节超过 1 MiB 的 cmd.json 承载上限", bytes.len());
+        println!("   大文件请用独立分支通道，不塞命令形状。");
+        return;
+    }
+    let dest = if remote.is_empty() {
+        Path::new(local).file_name().unwrap_or_default().to_string_lossy().into_owned()
+    } else { remote.to_string() };
+    let nonce = shell_nonce(&format!("send:{}:{}", local, dest));
+    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":900,\"upload\":{{\"path\":\"{}\",\"content\":\"{}\"}}}}",
+        nonce, esc(&dest), b64_encode(&bytes));
+    let t0 = std::time::Instant::now();
+    let Some(t) = shell_submit(&shape) else { println!("❌ 值守未回执；先 hub shell 开会话"); return; };
+    println!("## hub send — {} → {}\n", local, dest);
+    println!("exit_code     {}", json_scalar(&t, "exit_code"));
+    println!("upload        {} / {} 字节", json_str(&t, "upload_path"), json_scalar(&t, "upload_size"));
+    println!("sha12         本地 {} / runner {}", hex6(&bytes), json_str(&t, "upload_sha12"));
+    println!("写入          {}", if json_scalar(&t, "upload_written") == "true" { "✅" } else { "❌" });
+    println!("往返          {} ms", t0.elapsed().as_millis());
+}
+
+/// 串式命令：一份 steps 数组一次提交，只付一次往返。
+fn shell_steps(path: &str) {
+    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    let txt = match fs::read_to_string(root().join(path)) {
+        Ok(x) => x,
+        Err(_) => match fs::read_to_string(path) { Ok(x) => x, Err(_) => { println!("❌ 读不到步骤文件 {}", path); return; } }
+    };
+    let trimmed = txt.trim();
+    if !trimmed.starts_with('[') { println!("❌ 步骤文件应是 JSON 数组（每项含 cmd）"); return; }
+    let nonce = shell_nonce(&format!("steps:{}", trimmed));
+    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":900,\"steps\":{}}}",
+        nonce, trimmed);
+    let t0 = std::time::Instant::now();
+    let Some(t) = shell_submit(&shape) else { println!("❌ 值守未回执；先 hub shell 开会话"); return; };
+    let codes = json_all_scalars(&t, "exit_code");
+    println!("## hub steps — {}\n", path);
+    println!("exit_code   {}", json_scalar(&t, "exit_code"));
+    println!("步数        {} / 各项 {:?}", codes.len().saturating_sub(1), &codes[1..]);
+    println!("elapsed_ms  {}（runner 内）", json_scalar(&t, "elapsed_ms"));
+    println!("往返        {} ms", t0.elapsed().as_millis());
+    let out = json_str(&t, "stdout").replace("\\n", "\n").replace("\\\"", "\"");
+    if !out.trim().is_empty() { println!("\n--- stdout ---\n{}", out.trim_end()); }
+}
+
+/// 判据外置：只呈现声明面与当前读数，不下判定。
+fn hub_check() {
+    let decl = read("checks/shapes.json");
+    println!("## hub check — 命令形状声明（判定权在第三方检查侧）\n");
+    if decl.is_empty() { println!("❌ 缺 checks/shapes.json"); return; }
+    println!("schema      {}", json_str(&decl, "schema"));
+    println!("声明面      {}", json_str(&decl, "note"));
+    for k in ["cmd.json", "out.json", "heartbeat.json", "file", "cache_branch"] {
+        let v = json_str(&decl, k);
+        if !v.is_empty() { println!("  {:<16} {}", k, v); }
+    }
+    if !token().is_empty() {
+        let br = shell_branch(&session());
+        match api_raw(&format!("contents/out.json?ref={}", br)) {
+            Some(b) => {
+                let t = String::from_utf8_lossy(&b).into_owned();
+                println!("\n当前读数   {} / nonce {} / exit_code {}",
+                    br, json_str(&t, "nonce"), json_scalar(&t, "exit_code"));
+            },
+            None => println!("\n当前读数   ⚠ {} 上无 out.json", br),
+        }
+    }
+    println!("\n呈现到此为止；形状是否合规由独立检查侧复算，不写回本包。");
+}
+
 fn shell_drop(s: &str) {
     let s = if s.is_empty() { session() } else { s.to_string() };
     let s = s.as_str();
     if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
     let br = shell_branch(s);
+    let cfg = read("bin/shell.json");
+    if s == session() {
+        let rid = json_str(&cfg, "run_id");
+        if !rid.is_empty() {
+            match api("POST", &format!("actions/runs/{}/cancel", rid), None) {
+                Some(x) if x.trim().is_empty() => println!("✅ 已 cancel 值守 run {}", rid),
+                Some(x) => println!("cancel 返回: {}", x.trim()),
+                None => println!("⚠ cancel 未确认（run 可能已结束）"),
+            }
+        }
+    }
     match api("DELETE", &format!("git/refs/heads/{}", br), None) {
         Some(x) if x.trim().is_empty() => println!("✅ 已删会话分支 {}", br),
         Some(x) => println!("远端返回: {}", x.trim()),
@@ -631,6 +826,11 @@ fn usage() {
   hub shell [名]             开值守会话（默认 dev）
   hub run <命令> [cwd]        经值守 runner 跑短命令
   hub run '__put <文件>'       特殊命令：让值守回传文件
+  hub run '__send <本地> [远端]' 特殊命令：上传到 runner
+  hub send <本地文件> [远端路径]  反向通道（同 __send）
+  hub steps <步骤.json>         串式命令，一次往返
+  hub which                    值守存活探测（心跳）
+  hub check                    呈现判据声明与当前读数
   hub get <远端文件> [本地名]   同 __put 的人用入口
   hub shell-drop [名]         删会话分支\n  hub pack <输出.zip>         重新打自包含包\n\
 环境: HUB_ROOT / HUB_TOKEN / HUB_REPO / HUB_AGENT");
@@ -652,6 +852,10 @@ fn main() {
         Some("cache-get") => cache_get(),
         Some("cache-drop") => cache_drop(),
         Some("build-readout") => build_readout(),
+        Some("which") => shell_which(),
+        Some("check") => hub_check(),
+        Some("send") => shell_send(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or("")),
+        Some("steps") => shell_steps(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("shell") => shell_open(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("get") => shell_get(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or("")),
         Some("run") => shell_run(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or(".")),
