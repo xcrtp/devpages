@@ -390,7 +390,7 @@ fn json_objs(s: &str, key: &str) -> Vec<String> {
 
 #[derive(Clone)]
 struct TEntry { path: String, role: String, sha: String }
-struct Tpl { name: String, source: String, entries: Vec<TEntry> }
+struct Tpl { name: String, source: String, upstream: String, entries: Vec<TEntry> }
 
 fn tpl_is_local(src: &str) -> bool { Path::new(src).is_dir() }
 fn tpl_branch(name: &str) -> String { format!("template/{}", name) }
@@ -401,28 +401,44 @@ fn tpl_entries(txt: &str) -> Vec<TEntry> {
     }).filter(|e| !e.path.is_empty() && ROLES.contains(&e.role.as_str())).collect()
 }
 
+/// 解析顺序：本地目录 → 包内 templates/<名> → 同步后端 template/<名> 分支。
+/// 本地优先，使 LOOM_REPO 换值后已有本地模板不受影响；不做隐式拉取。
+fn tpl_resolve(src: &str) -> Option<(String, String)> {
+    let d = Path::new(src);
+    if d.is_dir() {
+        return fs::read_to_string(d.join("template.json")).ok().map(|t| (t, src.to_string()));
+    }
+    let named = root().join("templates").join(src);
+    if named.is_dir() {
+        return fs::read_to_string(named.join("template.json")).ok()
+            .map(|t| (t, format!("templates/{}", src)));
+    }
+    let raw = api_raw(&format!("contents/template.json?ref={}", tpl_branch(src)))?;
+    Some((String::from_utf8_lossy(&raw).into_owned(), tpl_branch(src)))
+}
+
 fn tpl_load(src: &str) -> Option<Tpl> {
-    let txt = if tpl_is_local(src) {
-        fs::read_to_string(Path::new(src).join("template.json")).ok()?
-    } else {
-        let raw = api_raw(&format!("contents/template.json?ref={}", tpl_branch(src)))?;
-        String::from_utf8_lossy(&raw).into_owned()
-    };
+    let (txt, key) = tpl_resolve(src)?;
     if txt.is_empty() { return None; }
     let name = { let n = json_str(&txt, "name"); if n.is_empty() { src.to_string() } else { n } };
-    Some(Tpl { name, source: src.to_string(), entries: tpl_entries(&txt) })
+    let upstream = json_str(&txt, "source");
+    Some(Tpl { name, source: key, upstream, entries: tpl_entries(&txt) })
 }
 
 fn tpl_body(t: &Tpl, path: &str) -> Option<Vec<u8>> {
-    if tpl_is_local(&t.source) { fs::read(Path::new(&t.source).join(path)).ok() }
-    else { api_raw(&format!("contents/{}?ref={}", urlenc(path), tpl_branch(&t.name))) }
+    if tpl_is_local(&t.source) {
+        let d = Path::new(&t.source);
+        let base = if d.is_absolute() { d.to_path_buf() } else { root().join(d) };
+        fs::read(base.join(path)).ok()
+    } else { api_raw(&format!("contents/{}?ref={}", urlenc(path), tpl_branch(&t.name))) }
 }
 
 /// 工作区当前模板（落盘的只读副本）。
 fn active_tpl() -> Option<Tpl> {
     let txt = read("template.json");
     if txt.is_empty() { return None; }
-    Some(Tpl { name: json_str(&txt, "name"), source: json_str(&txt, "source"),
+    let up = json_str(&txt, "source");
+    Some(Tpl { name: json_str(&txt, "name"), source: up.clone(), upstream: up,
                entries: tpl_entries(&txt) })
 }
 fn role_paths(role: &str) -> Vec<String> {
@@ -466,12 +482,15 @@ fn tpl_manifest_text(name: &str, source: &str, files: &[(String, String, Vec<u8>
 }
 
 /// 写一份模板到本地目录（源模板不动）。
-fn tpl_write_local(base: &Path, name: &str, files: &[(String, String, Vec<u8>)]) -> bool {
+fn tpl_write_local_src(base: &Path, name: &str, files: &[(String, String, Vec<u8>)], source: &str) -> bool {
     let dir = base.join("templates").join(name);
     let _ = fs::create_dir_all(&dir);
-    if !write_at(&dir, "template.json", tpl_manifest_text(name, "local", files).as_bytes()) { return false; }
+    if !write_at(&dir, "template.json", tpl_manifest_text(name, source, files).as_bytes()) { return false; }
     for (p, _, b) in files { if !write_at(&dir, p, b) { return false; } }
     true
+}
+fn tpl_write_local(base: &Path, name: &str, files: &[(String, String, Vec<u8>)]) -> bool {
+    tpl_write_local_src(base, name, files, "local")
 }
 
 /// 写一份模板到远端 template/<名> 分支（提交内容做交流）。
@@ -532,13 +551,13 @@ fn init_impl(tpl_name: &str, dir: &str, force: bool, adopt: bool) {
     let mut lines = String::new();
     for e in &t.entries { lines.push_str(&format!("    {{\"path\":\"{}\",\"role\":\"{}\",\"sha\":\"{}\"}},\n", esc(&e.path), esc(&e.role), esc(&e.sha))); }
     let mf = format!("{{\n  \"schema\": \"hub-template/1\",\n  \"name\": \"{}\",\n  \"source\": \"{}\",\n  \"files\": [\n{}\n  ]\n}}\n",
-        esc(&t.name), esc(&t.source), lines.trim_end_matches(",\n"));
+        esc(&t.name), esc(&{ if t.upstream.is_empty() { t.source.clone() } else { t.upstream.clone() } }), lines.trim_end_matches(",\n"));
     if !base.join("template.json").exists() || force {
         write_at(&base, "template.json", mf.as_bytes());
     }
     println!("## loom {} — 模板 {}\n", if adopt { "adopt" } else { "init" }, t.name);
     println!("目标        {}", base.display());
-    println!("来源        {}", t.source);
+    println!("来源        {}", if t.upstream.is_empty() { t.source.clone() } else { t.upstream.clone() });
     println!("角色        index {} / norm {} / reference {} / context {}",
         t.entries.iter().filter(|e| e.role=="index").count(),
         t.entries.iter().filter(|e| e.role=="norm").count(),
@@ -646,23 +665,134 @@ fn apply_cmd(src_tpl: &str, focus: &str, new_name: &str, push: bool) {
     } else { println!("❌ 写新模板失败"); }
 }
 
+// ── 独立来源寻址：<owner/repo>@ref:path ───────────────────────────────
+// 与 LOOM_REPO 解耦：同步后端管通道，用户仓库管内容来源。
+
+struct Upstream { owner_repo: String, ref_name: String, path: String, text: String }
+
+fn parse_upstream(spec: &str) -> Option<Upstream> {
+    if spec.contains("://") || spec.starts_with('/') { return None; }
+    let (repo_part, rest) = match spec.split_once('@') {
+        Some((a, b)) => (a, b), None => (spec, ""),
+    };
+    if repo_part.split('/').count() != 2 || repo_part.starts_with('/') { return None; }
+    let (ref_name, path) = match rest.split_once(':') {
+        Some((r, p)) => (if r.is_empty() { "main".to_string() } else { r.to_string() }, p.to_string()),
+        None => (if rest.is_empty() { "main".to_string() } else { rest.to_string() }, String::new()),
+    };
+    if path.starts_with('/') || path.split('/').any(|x| x == "..") { return None; }
+    Some(Upstream { owner_repo: repo_part.to_string(),
+        text: format!("{}@{}:{}", repo_part, ref_name, path), ref_name, path })
+}
+
+/// 浅克隆到易失层 → 抽形状 → 落地 templates/<名>，source 写可解析上游串。
+fn template_pull(spec: &str, name: &str, focus: &str) {
+    if spec.is_empty() { println!("用法: loom template pull <owner/repo>@ref:path [名] [路径:角色,...]"); return; }
+    let u = match parse_upstream(spec) {
+        Some(u) => u,
+        None => { println!("❌ 上游串不可解析：{}（应形如 owner/repo@ref:path）", spec); return; }
+    };
+    let d = env::temp_dir().join(format!("loom-pull-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    let auth = git_auth_arg();
+    let url = format!("https://github.com/{}.git", u.owner_repo);
+    let out = Command::new("git").args(["-c", &auth, "clone", "--depth", "1", "--branch", &u.ref_name, &url,
+        &d.to_string_lossy()]).output();
+    let ok = match out {
+        Ok(o) if o.status.success() => true,
+        Ok(o) => { println!("❌ 上游不可用（{}@{}）：{}", u.owner_repo, u.ref_name,
+            String::from_utf8_lossy(&o.stderr).trim()); let _ = fs::remove_dir_all(&d); return; },
+        Err(e) => { println!("❌ 上游不可用：本地没有 git（{}）", e); let _ = fs::remove_dir_all(&d); return; },
+    };
+    let _ = ok;
+    let head = git_out(&d.to_string_lossy(), &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+    let base = if u.path.is_empty() { d.clone() } else { d.join(&u.path) };
+    if !base.is_dir() { println!("❌ 上游路径不存在：{}:{}", u.text, u.path); let _ = fs::remove_dir_all(&d); return; }
+
+    let mut files: Vec<(String, String, Vec<u8>)> = vec![];
+    let mf = fs::read_to_string(base.join("template.json")).unwrap_or_default();
+    if !mf.is_empty() {
+        for e in tpl_entries(&mf) {
+            match fs::read(base.join(&e.path)) {
+                Ok(b) => {
+                    let got = hex6(&b);
+                    if got != e.sha { println!("⚠ {} 钉值不符（{} ≠ {}）", e.path, got, e.sha); }
+                    files.push((e.path, e.role, b));
+                },
+                Err(_) => println!("⚠ 上游缺实体 {}", e.path),
+            }
+        }
+    } else if !focus.is_empty() {
+        // 无 manifest 时按关注面白名单抽取，复用 from 的路径:角色形状。
+        for item in focus.split(',') {
+            let mut it = item.splitn(2, ':');
+            let fp = it.next().unwrap_or("").trim();
+            let role = it.next().unwrap_or("reference").trim();
+            if fp.is_empty() { continue; }
+            if !ROLES.contains(&role) { println!("❌ 角色 {} 不在封闭表内，跳过 {}", role, fp); continue; }
+            match fs::read(base.join(fp)) {
+                Ok(b) => files.push((fp.to_string(), role.to_string(), b)),
+                Err(_) => println!("❌ 上游里没有 {}，跳过", fp),
+            }
+        }
+    } else {
+        println!("❌ 上游 {} 下无 template.json；请给 [路径:角色,...] 关注面", u.text);
+        let _ = fs::remove_dir_all(&d); return;
+    }
+    if files.is_empty() { println!("❌ 未抽出任何文档"); let _ = fs::remove_dir_all(&d); return; }
+
+    let nm = if !name.is_empty() { name.to_string() }
+        else if !u.path.is_empty() { u.path.trim_end_matches('/').rsplit('/').next().unwrap_or("tpl").to_string() }
+        else { u.owner_repo.rsplit('/').next().unwrap_or("tpl").to_string() };
+    let wrote = tpl_write_local_src(&root(), &nm, &files, &u.text);
+    let _ = fs::remove_dir_all(&d);
+
+    println!("## loom template pull — {}\n", u.text);
+    println!("上游 HEAD    {} / ref {}", head, u.ref_name);
+    println!("落地        templates/{}（source = {}）", nm, u.text);
+    println!("文档        {} 份 / index {} / norm {} / reference {} / context {}", files.len(),
+        files.iter().filter(|x| x.1 == "index").count(), files.iter().filter(|x| x.1 == "norm").count(),
+        files.iter().filter(|x| x.1 == "reference").count(), files.iter().filter(|x| x.1 == "context").count());
+    for (p, r, b) in &files { println!("  {:<12} {:<36} {}", r, p, hex6(b)); }
+    println!("写入        {}", if wrote { "✅" } else { "❌" });
+    println!("\n拉来的内容不进 checks/shapes.json；下一步 loom init {} / loom adopt {}.", nm, nm);
+}
+
 fn template_cmd(a: &[String]) {
     let sub = a.first().map(|s| s.as_str()).unwrap_or("");
     match sub {
         "list" => {
-            println!("## loom template list — 远端模板分支\n");
-            if token().is_empty() { println!("⚠ 缺凭证"); return; }
+            println!("## loom template list — 模板对象寻址\n");
+            let local = list_dir("templates", "");
+            let local_dirs: Vec<String> = fs::read_dir(root().join("templates"))
+                .map(|it| it.filter_map(|e| e.ok()).filter(|e| e.path().is_dir())
+                    .map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+            let _ = local;
+            println!("本地（templates/）:");
+            let mut ld = local_dirs; ld.sort();
+            for n in &ld {
+                match tpl_load(n) {
+                    Some(t) => println!("  {:<20} {} 份 / source {}", n, t.entries.len(),
+                        if t.upstream.is_empty() { t.source.clone() } else { t.upstream.clone() }),
+                    None => println!("  {:<20} （无 template.json）", n),
+                }
+            }
+            if ld.is_empty() { println!("  （无）"); }
+            println!("\n同步后端分支:");
+            if token().is_empty() { println!("  ⚠ 缺凭证，未探测远端"); return; }
             let bs = branches();
             let ts: Vec<&String> = bs.iter().filter(|b| b.starts_with("template/")).collect();
-            if ts.is_empty() { println!("（无远端模板）"); }
+            if ts.is_empty() { println!("  （无）"); }
             for b in ts { println!("  {}", b); }
+            println!("\n外部来源用 loom template pull <owner/repo>@ref:path；不做隐式同步。");
         },
         "show" => {
             let n = a.get(1).map(|s| s.as_str()).unwrap_or("");
             match tpl_load(n) {
                 Some(t) => {
-                    println!("## 模板 {}（{}）\n", t.name, t.source);
-                    for e in &t.entries { println!("  {:<14} {:<32} {}", e.role, e.path, e.sha); }
+                    println!("## 模板 {}（{}）\n", t.name,
+                        if t.upstream.is_empty() { t.source.clone() } else { t.upstream.clone() });
+                    for e in &t.entries { println!("  {:<14} {:<36} {}", e.role, e.path, e.sha); }
                 },
                 None => println!("❌ 取不到模板 {}", n),
             }
@@ -671,11 +801,13 @@ fn template_cmd(a: &[String]) {
             a.get(2).map(|s| s.as_str()).unwrap_or(""),
             a.get(3).map(|s| s.as_str()).unwrap_or(""),
             a.iter().any(|x| x == "--push")),
-        _ => println!("用法: loom template [list|show <名>|from <项目目录> <输出名> <路径[:角色],...> [--push]]"),
+        "pull" => template_pull(a.get(1).map(|s| s.as_str()).unwrap_or(""),
+            a.get(2).map(|s| s.as_str()).unwrap_or(""),
+            a.get(3).map(|s| s.as_str()).unwrap_or("")),
+        _ => println!("用法: loom template [list|show <名>|from <项目目录> <输出名> <路径[:角色],...> [--push]|pull <owner/repo>@ref:path [名] [路径:角色,...]]"),
     }
 }
 
-// ── 原有命令 ────────────────────────────────────────────────────────
 fn brief() {
     println!("## loom brief — 跨会话最小上下文");
     println!("根: {}", root().display());
@@ -770,8 +902,11 @@ fn doctor() {
     let n_ok = neutral.iter().filter(|p| exists(p)).count();
     println!("中性骨架:   {}/{} 项在位（不含任何开发文档）", n_ok, neutral.len());
     match active_tpl() {
-        Some(t) => println!("模板:       {} / {} 份文档（角色：{}）", t.name, t.entries.len(),
-            "index / norm / reference / context"),
+        Some(t) => println!("模板:       {} / {} 份文档（index {} / norm {} / reference {} / context {}）", t.name,
+            t.entries.len(), t.entries.iter().filter(|e| e.role=="index").count(),
+            t.entries.iter().filter(|e| e.role=="norm").count(),
+            t.entries.iter().filter(|e| e.role=="reference").count(),
+            t.entries.iter().filter(|e| e.role=="context").count()),
         None => println!("模板:       （无）"),
     }
     println!("Memory:     {} 条 / 状态枚举 {}", mem_active(&mem_entries()).len(), json_str(&mem_idx(), "status_enum"));
@@ -1811,7 +1946,7 @@ fn usage() {
   开场与形状\n\
     loom init <模板> [目录] [--force]   生成中性骨架 + 投影模板文档\n\
     loom adopt <模板> [目录] 只补缺，不覆盖已有内容\n\
-    loom template [list|show|from]      模板：远端分支 / 裁剪生成\n\
+    loom template [list|show|from|pull] 模板：远端分支 / 裁剪 / 外部仓库拉取\n\
     loom extract <项目> <关注面.json>    按关注面从项目抽片段\n\
     loom apply <源模板> <focus.json> <新名> [--push]  生成新模板，源不动\n\
     loom brief                 会话开场最小上下文\n\
