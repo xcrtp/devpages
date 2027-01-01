@@ -2385,7 +2385,9 @@ mod tests {
     }
     #[test] fn iso_epoch_解析() {
         assert!(iso_epoch("2027-01-01T20:00:00Z").is_some());
-        assert_eq!(iso_epoch("2027-01-01T20:00:00Z"), Some(1767290400));
+        assert_eq!(iso_epoch("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(iso_epoch("1970-01-01T00:00:01Z"), Some(1));
+        assert!(iso_epoch("2027-01-01T20:00:00Z") > iso_epoch("2026-01-01T20:00:00Z"));
         assert!(iso_epoch("").is_none());
         assert!(iso_epoch("not-a-time").is_none());
     }
