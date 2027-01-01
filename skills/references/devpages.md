@@ -166,3 +166,21 @@ out.json   { nonce, exit_code, put_size, put_sha12, put_written, put_via, put_br
 **两个实测坑**：`rate_limit` 是 `api.github.com` 根端点，不是 `/repos/<repo>/rate_limit`（后者 404）；contents API 在刚 PUT 后可能短暂返回旧 sha 导致下一次 PUT 409，故 `cmd.json` 提交带 cache-buster 且 409 重试 4 次。cancel 返回 `{}` 也算成功。
 
 **边界**：`send` 上限 1 MiB；`steps` 不提供交互 TTY；心跳与读数都是覆盖式形状，会话结束即弃。`__put` 大文件仍走 orphan 强推并读完即回收。
+
+## 编译速度实测（旧项目：改 `list.rs` 标记）
+
+用最先做过的 patch 项目复测：把 `list.rs` 里 `[PATCHED-BY-HUB-2]` 改成别的字符串 → 编译 → 回传 → 沙箱实跑 → 改回 → 编译 → 恢复基线哈希。
+
+| 阶段 | 旧链路 | 值守链路 |
+|---|---|---|
+| 冷编译（无 target 缓存） | 321 s | — |
+| 改一行、部分回退缓存 | 46 s | — |
+| 改一行、target 常驻热缓存 | — | **6.7–6.9 s** |
+| 无改动 no-op | — | 0.32 s |
+| 端到端（改→编译→拿到可跑二进制→实跑） | ~103 s | **28.8 s** |
+
+值守读数：改一行 `COMPILE_MS=6688/6717/6739`，`cache_hit=true`，`hub run` 往返 10–12 s；`__put` 回传 45 MiB 并回收分支 14–18 s；端到端 28.8 s。编译本身约 **6.9×**，端到端约 **3.6×**，相对冷编译约 **48×**。
+
+**可复算**：改回后 `strip ./zela-bin`，`bin_sha12` 回到 `978fdb952e33`，`list` 显示 `[PATCHED-BY-HUB-2]`；`[HUB-E2E-TEST]` 版本落地 sha12 `ccba9306fadd` 且可跑。会话恢复基线，本地 `bin/` 不留二进制。
+
+**实测坑**：增量编译产物 `cp` 后若忘了 `strip`，字形等价但 `bin_sha12` 变成 `48fe017c520d`；补一次 `strip`（198 ms）即回到基线。哈希准入能立刻发现这处形状漂移，不会把"功能一样"当成"产物一样"。
