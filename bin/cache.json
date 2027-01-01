@@ -1,6 +1,6 @@
 {
   "schema": "hub-cache/1",
-  "backend": "xcrtp/devpages",
+  "backend": "由根目录 hub.config.json 的 repository 给出",
   "status": "索引在位（无实体）",
   "artifact": "",
   "cache_branch": "",
@@ -13,5 +13,6 @@
     "判据": "hub check",
     "存活": "hub which"
   },
-  "note": "包内不含任何项目二进制；编译在远端 runner 上进行，产物按需回传。索引只记当前形状与通道。"
+  "note": "包内不含任何项目二进制；编译在远端 runner 上进行，产物按需回传。索引只记当前形状与通道；仓库与指纹统一从根目录配置读取。",
+  "fingerprint": "由根目录 hub.config.json 的 fingerprint 给出"
 }
