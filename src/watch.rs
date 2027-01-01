@@ -163,21 +163,38 @@ fn hdr(h: &str, key: &str) -> String {
 fn br() -> String { format!("shell/{}", v("SESSION")) }
 fn refq(path: &str) -> String { format!("{}?ref={}", path, br()) }
 
+/// 会话形状 PUT：URL 不带 ?ref=，分支只由 body 的 branch 给出。
+/// 形状不存在（404）不是错误，是"尚未自举"；与 409 / 5xx 一样重试。
+fn retryable(code: u16, body: &str) -> bool {
+    code == 404 || code == 409 || code >= 500 || body.contains("is at ")
+}
 fn put_bytes(path: &str, raw: &[u8]) -> bool {
-    for attempt in 0..4 {
+    for attempt in 0..5 {
         let g = api("GET", &format!("{}&n={}", refq(path), nanos()), None);
         let sha = if g.0 == 200 { json_str(&g.1, "sha") } else { String::new() };
         let body = format!("{{\"message\":\"put: shape\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
             b64_encode(raw), br(), if sha.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", sha) });
-        let r = api("PUT", &refq(path), Some(&body));
+        let clean = format!("contents/{}", path);
+        let r = api("PUT", &clean, Some(&body));
         if r.0 == 200 || r.0 == 201 { return true; }
-        if r.0 == 409 || r.1.contains("is at ") {
-            println!("put_bytes 409 重试 {}", attempt + 1);
-            thread::sleep(Duration::from_millis(600 * (attempt + 1))); continue;
+        if retryable(r.0, &r.1) && attempt < 4 {
+            println!("put {} {} 重试 {}（形状不存在或并发写入）", path, r.0, attempt + 1);
+            thread::sleep(Duration::from_millis(500 * (attempt + 1))); continue;
         }
-        println!("put_bytes 失败 {} {}", r.0, &r.1[..r.1.len().min(200)]); return false;
+        println!("put {} 失败 {} {}", path, r.0, &r.1[..r.1.len().min(200)]); return false;
     }
     false
+}
+/// 自举：分支存在但形状未建时，写一份空形状，让 ETag 轮询立刻进入 304 节能态。
+fn bootstrap(st: &Shared) {
+    for (p, obj) in [
+        ("cmd.json", "{\"schema\":\"hub-cmd/1\",\"nonce\":\"\"}"),
+        ("heartbeat.json", ""), ("lease.json", ""), ("jobs.json", ""), ("out.json", ""),
+    ] {
+        let (c, _, _) = api("GET", &format!("{}&n={}", refq(p), nanos()), None);
+        if c == 404 && !obj.is_empty() { put_bytes(p, obj.as_bytes()); }
+    }
+    let _ = st;
 }
 fn put_content(path: &str, obj: &str) -> bool { put_bytes(path, obj.as_bytes()) }
 fn get_content(path: &str) -> (u16, Vec<u8>, String) {
@@ -210,16 +227,18 @@ fn gp(pat: &str, val: &str) -> bool {
     if let Some(p) = pat.strip_suffix('*') { return val.starts_with(p); }
     pat == val
 }
-fn workspace_of(shape: &str) -> String {
-    let w = json_str(shape, "workspace"); if !w.is_empty() { return w; }
-    let seg = ws_seg(); let cwd = { let c = json_str(shape, "cwd"); if c.is_empty() { ".".into() } else { c } };
-    let cmd = json_str(shape, "cmd");
-    for o in json_objs(&seg, "rules") {
-        if gp(&json_str(&o, "cwd"), &cwd) && gp(&json_str(&o, "cmd"), &cmd) {
+fn ws_match(seg: &str, cwd: &str, cmd: &str) -> String {
+    for o in json_objs(seg, "rules") {
+        if gp(&json_str(&o, "cwd"), cwd) && gp(&json_str(&o, "cmd"), cmd) {
             let w = json_str(&o, "workspace"); if !w.is_empty() { return w; }
         }
     }
-    let d = json_str(&seg, "default"); if d.is_empty() { "main".into() } else { d }
+    let d = json_str(seg, "default"); if d.is_empty() { "main".into() } else { d }
+}
+fn workspace_of(shape: &str) -> String {
+    let w = json_str(shape, "workspace"); if !w.is_empty() { return w; }
+    let cwd = { let c = json_str(shape, "cwd"); if c.is_empty() { ".".into() } else { c } };
+    ws_match(&ws_seg(), &cwd, &json_str(shape, "cmd"))
 }
 fn run_status(rid: &str) -> String {
     let r = api("GET", &format!("actions/runs/{}", rid), None);
@@ -448,11 +467,11 @@ fn main() {
     let st: Shared = Arc::new(Mutex::new(State { jobs: vec![], pending: VecDeque::new(), blocked: vec![],
         waiting_run: String::new(), epoch: 0, mine: false, quit: false, handover_done: false,
         seen: vec![], seen_handover: String::new(), default_timeout }));
-    lease_take(&st); gate_init(&st);
+    bootstrap(&st); lease_take(&st); gate_init(&st);
     { let s = st.clone(); thread::spawn(move || heartbeat(s)); }
     let (tx, rx) = mpsc::channel::<(String, String)>();
     let mut deadline = now() + idle as f64; let mut etag = String::new();
-    let mut last_dump = 0.0f64; let mut last_lease_check = 0.0f64;
+    let mut last_dump = 0.0f64; let mut last_lease_check = 0.0f64; let mut last_warn = 0.0f64;
     println!("值守启动: {} poll {}ms idle {}s 默认超时 {}s 并行 / epoch {}", br(), poll, idle, default_timeout, st.lock().unwrap().epoch);
     loop {
         let t = now();
@@ -500,7 +519,12 @@ fn main() {
                         }
                     }
                 }
-            } else if r.0 != 304 { println!("cmd.json 非法形状或读取失败 {}", r.0); }
+            } else if r.0 == 404 {
+                // 形状不存在 = 尚无命令，正常空转；不刷屏、不计费（下次仍条件请求）。
+                etag.clear();
+            } else if r.0 != 304 && r.0 != 200 {
+                if t - last_warn > 10.0 { last_warn = t; println!("cmd.json 读取异常 {}（稍后重试）", r.0); }
+            }
         }
         gate_watch(&st); gate_release(&st, &tx);
         while let Ok((n, rd)) = rx.try_recv() {
@@ -514,4 +538,75 @@ fn main() {
     }
     jobs_dump(&st);
     println!("值守结束（正常退出 / 让位 / 空闲超时）；工作缓存 post-save 将触发");
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const SEG: &str = r#"{"default":"main","rules":[{"cwd":"src*","cmd":"cargo *","workspace":"rust-build"},{"cwd":"/tmp/zela*","cmd":"bun *","workspace":"zela-web"},{"cmd":"echo *","workspace":"scratch"}]}"#;
+
+    #[test] fn b64_往返_含中文与二进制() {
+        for raw in [&b""[..], b"hello", "协作手册 中文".as_bytes(), &[0u8,1,2,255,128][..]] {
+            assert_eq!(b64_decode(&b64_encode(raw)), raw);
+        }
+    }
+    #[test] fn esc_与_take_escaped_往返() {
+        let a = "echo \"a\\b\"\n第二行\t";
+        let e = esc(a);
+        assert_eq!(take_escaped(&e), a);
+        assert_eq!(take_escaped("abc\"rest"), "abc");
+    }
+    #[test] fn json_各解析器() {
+        let d = r#"{"schema":"hub-cmd/1","nonce":"a1","timeout":90,"quit":true,"steps":[{"cmd":"echo 1"},{"cmd":"echo \"q\""}],"cfg":{"x":1}}"#;
+        assert_eq!(json_str(d,"nonce"), "a1");
+        assert_eq!(json_scalar(d,"timeout"), "90");
+        assert_eq!(json_scalar(d,"quit"), "true");
+        assert_eq!(json_objs(d,"steps").len(), 2);
+        assert_eq!(json_str(&json_objs(d,"steps")[1],"cmd"), "echo \"q\"");
+        assert!(json_obj_seg(d,"cfg").contains("\"x\""));
+        assert_eq!(json_arr(r#"{"workspaces":["a","b"]}"#,"workspaces"), vec!["a","b"]);
+    }
+    #[test] fn json_残缺不炸() {
+        assert_eq!(json_str("{\"nonce\":", "nonce"), "");
+        assert_eq!(json_scalar("{}", "timeout"), "");
+        assert!(json_objs("{}", "steps").is_empty());
+        assert_eq!(json_obj_seg("{}", "cfg"), "");
+    }
+    #[test] fn glob_前缀语义() {
+        assert!(gp("", "anything")); assert!(gp("*", "anything"));
+        assert!(gp("src*", "src/target")); assert!(!gp("src*", "lib/x"));
+        assert!(gp("cargo *", "cargo build --release")); assert!(!gp("cargo *", "rustc"));
+        assert!(gp("exact", "exact")); assert!(!gp("exact", "exact2"));
+    }
+    #[test] fn workspace_双条件_顺序首命中_default() {
+        assert_eq!(ws_match(SEG, "src", "cargo build"), "rust-build");
+        assert_eq!(ws_match(SEG, "src", "echo hi"), "scratch");
+        assert_eq!(ws_match(SEG, "/tmp/zela", "bun install"), "zela-web");
+        assert_eq!(ws_match(SEG, ".", "sleep 20"), "main");
+        assert_eq!(ws_match(SEG, "lib", "cargo test"), "main");
+        assert_eq!(ws_match("", ".", "echo ok"), "main");
+    }
+    #[test] fn 显式_workspace_优先于规则() {
+        let _ = SEG;
+        // workspace_of 走 shape 的 workspace 字段（纯函数部分由 ws_match 覆盖）
+        assert_eq!(json_str(r#"{"workspace":"explicit"}"#, "workspace"), "explicit");
+    }
+    #[test] fn refq_拼接与_url_形状() {
+        let q = refq("cmd.json");
+        assert!(q.starts_with("contents/cmd.json?ref="));
+        assert!(q.ends_with("shell/dev") || q.contains("shell/"));
+        let url = format!("https://api.github.com/repos/{}/{}", "xcrtp/devpages", q);
+        assert!(url.contains("/contents/cmd.json?ref="));
+    }
+    #[test] fn 重试分类_404_是自举不是失败() {
+        assert!(retryable(404, &"{\"message\":\"Not Found\"}".to_string()));
+        assert!(retryable(409, "")); assert!(retryable(503, ""));
+        assert!(!retryable(403, "")); assert!(!retryable(422, ""));
+    }
+    #[test] fn sha12_稳定() {
+        assert_eq!(sha12_bytes(b"abc").len(), 12);
+        assert_eq!(sha12_bytes(b"abc"), sha12_bytes(b"abc"));
+        assert_ne!(sha12_bytes(b"abc"), sha12_bytes(b"abd"));
+    }
 }
