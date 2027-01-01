@@ -171,9 +171,10 @@ jobs:
         run: |
           set -e
           # Rust 值守：优先工作缓存恢复的二进制，未命中则现场编译并落进缓存路径。
-          WB=src/target/loom-watch
+          WSHA=$(sha256sum src/watch.rs | cut -c1-12)
+          WB=src/target/loom-watch-$WSHA
           if [ ! -x "$WB" ]; then
-            echo "现场编译 loom-watch（产物将随 src/target 由 post-save 缓存）"
+            echo "现场编译 loom-watch $WSHA（产物将随 src/target 由 post-save 缓存）"
             cargo build --release --offline --manifest-path src/Cargo.toml \
               --bin loom-watch --target x86_64-unknown-linux-musl
             cp src/target/x86_64-unknown-linux-musl/release/loom-watch "$WB"
