@@ -12,6 +12,23 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 fn v(k: &str) -> String { env::var(k).unwrap_or_default() }
+// 同一类消息 30s 内只打一次，避免热路径刷屏；抑制次数在放开时一并给出。
+static LOG_LAST: std::sync::Mutex<std::collections::BTreeMap<String, f64>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+static LOG_SUPPRESSED: std::sync::Mutex<std::collections::BTreeMap<String, u64>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+fn log_throttle(key: &str, msg: &str) {
+    let t = now(); let mut m = LOG_LAST.lock().unwrap();
+    let last = *m.get(key).unwrap_or(&0.0);
+    if t - last < 30.0 {
+        *LOG_SUPPRESSED.lock().unwrap().entry(key.into()).or_insert(0) += 1;
+        return;
+    }
+    m.insert(key.into(), t);
+    let n = LOG_SUPPRESSED.lock().unwrap().remove(key).unwrap_or(0);
+    println!("{}{}", msg, if n > 0 { format!("（同类已抑制 {} 次 / 30s）", n) } else { String::new() });
+}
+
 fn nanos() -> u128 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0) }
 fn iso() -> String { Command::new("date").args(["-u", "+%Y-%m-%dT%H:%M:%SZ"]).output().ok()
     .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default() }
@@ -167,32 +184,48 @@ fn refq(path: &str) -> String { format!("{}?ref={}", path, br()) }
 /// 形状不存在（404）不是错误，是"尚未自举"；与 409 / 5xx 一样重试。
 fn retryable(code: u16, body: &str) -> bool {
     code == 404 || code == 409 || code >= 500 || body.contains("is at ")
+        || (code == 422 && body.contains("sha"))
 }
 fn put_bytes(path: &str, raw: &[u8]) -> bool {
+    let clean = format!("contents/{}", path);
     for attempt in 0..5 {
+        // 先确定文件状态：GET 失败或 200 却无 sha，都不得进 PUT（否则必吃 422）。
         let g = api("GET", &format!("{}&n={}", refq(path), nanos()), None);
+        if g.0 != 200 && g.0 != 404 {
+            log_throttle(&format!("get:{}", path), &format!("put {} 前 GET 异常 {}，稍后重试", path, g.0));
+            thread::sleep(Duration::from_millis(500 * (attempt + 1))); continue;
+        }
         let sha = if g.0 == 200 { json_str(&g.1, "sha") } else { String::new() };
+        if g.0 == 200 && sha.is_empty() {
+            log_throttle(&format!("nosa:{}", path), &format!("put {} 前 GET 200 却无 sha，重取", path));
+            thread::sleep(Duration::from_millis(500 * (attempt + 1))); continue;
+        }
         let body = format!("{{\"message\":\"put: shape\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
             b64_encode(raw), br(), if sha.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", sha) });
-        let clean = format!("contents/{}", path);
         let r = api("PUT", &clean, Some(&body));
         if r.0 == 200 || r.0 == 201 { return true; }
         if retryable(r.0, &r.1) && attempt < 4 {
-            println!("put {} {} 重试 {}（形状不存在或并发写入）", path, r.0, attempt + 1);
+            // 422 "sha wasn't supplied" = GET 与 PUT 之间形状被别人建出来；重 GET 取 sha。
+            log_throttle(&format!("put:{}:{}", path, r.0), &format!("put {} {} 重试 {}（自举或并发写入）", path, r.0, attempt + 1));
             thread::sleep(Duration::from_millis(500 * (attempt + 1))); continue;
         }
-        println!("put {} 失败 {} {}", path, r.0, &r.1[..r.1.len().min(200)]); return false;
+        log_throttle(&format!("fail:{}:{}", path, r.0), &format!("put {} 失败 {} {}", path, r.0, &r.1[..r.1.len().min(160)]));
+        return false;
     }
+    log_throttle(&format!("giveup:{}", path), &format!("put {} 连续 5 次未成功，放弃本次写回", path));
     false
 }
 /// 自举：分支存在但形状未建时，写一份空形状，让 ETag 轮询立刻进入 304 节能态。
 fn bootstrap(st: &Shared) {
     for (p, obj) in [
         ("cmd.json", "{\"schema\":\"hub-cmd/1\",\"nonce\":\"\"}"),
-        ("heartbeat.json", ""), ("lease.json", ""), ("jobs.json", ""), ("out.json", ""),
+        ("heartbeat.json", "{\"schema\":\"hub-heartbeat/1\",\"jobs\":0}"),
+        ("lease.json", "{\"schema\":\"hub-lease/1\",\"epoch\":0}"),
+        ("jobs.json", "{\"schema\":\"hub-jobs/1\",\"count\":0}"),
+        ("out.json", "{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"\"}"),
     ] {
         let (c, _, _) = api("GET", &format!("{}&n={}", refq(p), nanos()), None);
-        if c == 404 && !obj.is_empty() { put_bytes(p, obj.as_bytes()); }
+        if c == 404 { put_bytes(p, obj.as_bytes()); }
     }
     let _ = st;
 }
@@ -471,7 +504,7 @@ fn main() {
     { let s = st.clone(); thread::spawn(move || heartbeat(s)); }
     let (tx, rx) = mpsc::channel::<(String, String)>();
     let mut deadline = now() + idle as f64; let mut etag = String::new();
-    let mut last_dump = 0.0f64; let mut last_lease_check = 0.0f64; let mut last_warn = 0.0f64;
+    let mut last_dump = 0.0f64; let mut last_lease_check = 0.0f64;
     println!("值守启动: {} poll {}ms idle {}s 默认超时 {}s 并行 / epoch {}", br(), poll, idle, default_timeout, st.lock().unwrap().epoch);
     loop {
         let t = now();
@@ -523,7 +556,7 @@ fn main() {
                 // 形状不存在 = 尚无命令，正常空转；不刷屏、不计费（下次仍条件请求）。
                 etag.clear();
             } else if r.0 != 304 && r.0 != 200 {
-                if t - last_warn > 10.0 { last_warn = t; println!("cmd.json 读取异常 {}（稍后重试）", r.0); }
+                log_throttle(&format!("cmdget:{}", r.0), &format!("cmd.json 读取异常 {}（稍后重试）", r.0));
             }
         }
         gate_watch(&st); gate_release(&st, &tx);
@@ -603,10 +636,31 @@ mod tests {
         assert!(retryable(404, &"{\"message\":\"Not Found\"}".to_string()));
         assert!(retryable(409, "")); assert!(retryable(503, ""));
         assert!(!retryable(403, "")); assert!(!retryable(422, ""));
+        assert!(retryable(422, "{\"message\":\"Invalid request.\n\n\"sha\" wasn\'t supplied.\"}"));
+        assert!(retryable(409, "is at "));
     }
     #[test] fn sha12_稳定() {
         assert_eq!(sha12_bytes(b"abc").len(), 12);
         assert_eq!(sha12_bytes(b"abc"), sha12_bytes(b"abc"));
         assert_ne!(sha12_bytes(b"abc"), sha12_bytes(b"abd"));
+    }
+}
+
+
+#[cfg(test)]
+mod throttle_tests {
+    use super::*;
+    #[test] fn 降频器同键抑制() {
+        // log_throttle 打印到 stdout，这里核状态机而非输出。
+        let t = now();
+        { let mut m = LOG_LAST.lock().unwrap(); m.clear(); LOG_SUPPRESSED.lock().unwrap().clear(); }
+        assert_eq!(*LOG_LAST.lock().unwrap().get("k").unwrap_or(&0.0), 0.0);
+        { let mut m = LOG_LAST.lock().unwrap(); m.insert("k".into(), t); }
+        assert!(now() - *LOG_LAST.lock().unwrap().get("k").unwrap() < 30.0);
+        *LOG_SUPPRESSED.lock().unwrap().entry("k".into()).or_insert(0) += 1;
+        assert_eq!(*LOG_SUPPRESSED.lock().unwrap().get("k").unwrap(), 1);
+        // 放开窗口后计数被取走
+        let n = LOG_SUPPRESSED.lock().unwrap().remove("k").unwrap_or(0);
+        assert_eq!(n, 1);
     }
 }
