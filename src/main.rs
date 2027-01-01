@@ -108,13 +108,14 @@ fn b64_decode(s: &str) -> Vec<u8> {
         match c { b'A'..=b'Z' => (c-b'A') as u32, b'a'..=b'z' => (c-b'a'+26) as u32,
                   b'0'..=b'9' => (c-b'0'+52) as u32, b'+' => 62, b'/' => 63, _ => 0 }
     };
-    let clean: Vec<u8> = s.bytes().filter(|c| *c != b'\n' && *c != b'\r' && *c != b' ' && *c != b'"').collect();
+    let unescaped = s.replace("\\n", "").replace("\\r", "");
+    let clean: Vec<u8> = unescaped.bytes()
+        .filter(|c| *c != b'\n' && *c != b'\r' && *c != b' ' && *c != b'"').collect();
     let mut out = Vec::new();
     for c in clean.chunks(4) {
         if c.len() < 2 { break; }
-        let n = (val(c[0]) << 18) | (val(c[1]) << 12)
-              | (if c.len()>2 { val(c[2]) } else { 0 } << 6)
-              | (if c.len()>3 { val(c[3]) } else { 0 });
+        let at = |c: &[u8], i: usize| -> u32 { if c.len() > i { val(c[i]) } else { 0 } };
+        let n = (val(c[0]) << 18) | (val(c[1]) << 12) | (at(c,2) << 6) | at(c,3);
         out.push((n >> 16) as u8);
         if c.len() > 2 && c[2] != b'=' { out.push((n >> 8) as u8); }
         if c.len() > 3 && c[3] != b'=' { out.push(n as u8); }
