@@ -153,7 +153,7 @@ jobs:
         run: |
           set -e
           cat > /tmp/watch.py <<'PYEOF'
-          import base64, hashlib, json, os, subprocess, time, urllib.request, urllib.error
+          import base64, hashlib, json, os, subprocess, threading, time, urllib.request, urllib.error
 
           API = "https://api.github.com/repos/" + os.environ["REPO"] + "/contents/"
           BRANCH = "shell/" + os.environ["SESSION"]
@@ -168,6 +168,9 @@ jobs:
               except Exception: return ""
           WORK_CACHE_HIT = slurp("/tmp/work-cache-hit")
           WORK_CACHE_KEY = slurp("/tmp/work-cache-matched") or slurp("/tmp/work-cache-key")
+          WORK_CACHE_REGISTRY = slurp("/tmp/work-cache-key")
+          # 心跳与命令执行解耦：独立线程续期，busy 不再是失联。
+          BUSY = {"reason": "idle", "nonce": ""}
 
           def req(path, method="GET", body=None, etag=None, long=False):
               url = API + path + "?ref=" + BRANCH if "?" not in path else API + path
@@ -183,6 +186,19 @@ jobs:
                       return x.status, dict(x.headers), x.read()
               except urllib.error.HTTPError as e:
                   return e.code, dict(e.headers), e.read()
+
+          def heartbeat_loop():
+              while True:
+                  now = time.time()
+                  try:
+                      put_content("heartbeat.json", {
+                          "schema": "hub-heartbeat/1", "session": os.environ["SESSION"],
+                          "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+                          "nonce": last_nonce_holder[0], "branch": BRANCH,
+                          "reason": BUSY["reason"], "busy_nonce": BUSY["nonce"]})
+                  except Exception as e:
+                      print("心跳写入异常", e, flush=True)
+                  time.sleep(5)
 
           def get_content(path, etag=None):
               code, h, b = req(path, etag=etag)
@@ -239,22 +255,25 @@ jobs:
               return hashlib.sha256(open(BIN_PATH, "rb").read()).hexdigest()[:12]
 
           etag, last_nonce, deadline = "", "", time.time() + IDLE
-          last_hb = 0.0
-          print(f"值守启动: {BRANCH} poll={POLL}s idle={IDLE}s", flush=True)
+          last_nonce_holder = [last_nonce]
+          threading.Thread(target=heartbeat_loop, daemon=True).start()
+          print(f"值守启动: {BRANCH} poll={POLL}s idle={IDLE}s / 心跳独立线程", flush=True)
           while time.time() < deadline:
-              now = time.time()
-              if now - last_hb >= 5:
-                  put_content("heartbeat.json", {
-                      "schema": "hub-heartbeat/1", "session": os.environ["SESSION"],
-                      "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
-                      "nonce": last_nonce, "branch": BRANCH})
-                  last_hb = now
               new_etag, raw = get_content("cmd.json", etag)
               if raw is not None:
                   etag = new_etag
-                  d = json.loads(raw)
+                  try:
+                      d = json.loads(raw)
+                      if "nonce" not in d: raise ValueError("缺 nonce")
+                  except Exception as e:
+                      print("cmd.json 非法形状，跳过不崩:", e, flush=True)
+                      time.sleep(POLL)
+                      continue
                   if d["nonce"] != last_nonce:
                       last_nonce = d["nonce"]
+                      last_nonce_holder[0] = last_nonce
+                      BUSY["reason"] = "busy:" + last_nonce
+                      BUSY["nonce"] = last_nonce
                       if d.get("quit"):
                           put_content("out.json", {"schema": "hub-cmd-readout/1", "nonce": last_nonce,
                               "exit_code": 0, "stdout": "quit: 值守正常退出，工作缓存 post-save 将触发",
@@ -293,7 +312,8 @@ jobs:
                             "elapsed_ms": int((time.time()-t0)*1000),
                             "bin_sha12": bin_sha(), "runner": os.environ.get("RUNNER_OS",""),
                             "cache_hit": CACHE_HIT, "cache_matched_key": CACHE_MATCHED,
-                            "work_cache_hit": WORK_CACHE_HIT, "work_cache_key": WORK_CACHE_KEY}
+                            "work_cache_hit": WORK_CACHE_HIT, "work_cache_key": WORK_CACHE_KEY,
+                            "work_cache_registry_key": WORK_CACHE_REGISTRY}
                       if step_readouts: rd["step_readouts"] = step_readouts
                       if up:
                           rd["upload_written"] = True
@@ -328,6 +348,7 @@ jobs:
                               rc = 2; rd["exit_code"] = 2
                               rd["put_error"] = f"找不到 {fp}"
                       ok = put_content("out.json", rd)
+                      BUSY["reason"], BUSY["nonce"] = "idle", ""
                       print(f"执行 {last_nonce} 用时 {rd['elapsed_ms']} ms 写回={ok}", flush=True)
                       deadline = time.time() + IDLE
               time.sleep(POLL)
