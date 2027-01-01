@@ -62,6 +62,53 @@ jobs:
           fetch-depth: 1
 
       # 不假定任何项目：项目由外部显式注入。
+      # 工作缓存注册：从后端 main 读 bin/work-cache.json，显式注册的目录下次 runner 重启时恢复。
+      - name: 读工作缓存注册
+        id: work-cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          python3 - <<'PYEOF'
+          import base64, hashlib, json, os, urllib.request
+          repo = os.environ["GITHUB_REPOSITORY"]
+          url = "https://api.github.com/repos/" + repo + "/contents/bin/work-cache.json?ref=main"
+          r = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                                                   "Accept": "application/vnd.github+json"})
+          try:
+              with urllib.request.urlopen(r, timeout=20) as x:
+                  raw = base64.b64decode(json.loads(x.read())["content"])
+          except Exception as e:
+              print("工作缓存注册不可读:", e)
+              raw = b"{}"
+          m = json.loads(raw or b"{}")
+          paths = m.get("paths") or []
+          setups = m.get("setup") or []
+          key = hashlib.sha256(raw).hexdigest()[:12]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write("paths<<__PATHS__\n" + "\n".join(paths) + "\n__PATHS__\n")
+              f.write("key=" + key + "\n")
+              f.write("count=" + str(len(paths)) + "\n")
+          with open("/tmp/work-cache-setup.sh", "w") as f:
+              f.write("set -e\n")
+              for c in setups: f.write(c + "\n")
+          print("注册路径", len(paths), "条 / key", key, "/ setup", len(setups), "条")
+          PYEOF
+
+      - name: 恢复工作缓存（job 正常结束时自动 post-save）
+        id: work-restore
+        if: steps.work-cache.outputs.count != '0'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.work-cache.outputs.paths }}
+          key: loom-work-${{ inputs.session }}-${{ steps.work-cache.outputs.key }}
+          restore-keys: |
+            loom-work-${{ inputs.session }}-
+
+      - name: 执行恢复命令
+        if: steps.work-cache.outputs.count != '0'
+        run: bash /tmp/work-cache-setup.sh
+
       - name: 注入项目（可选）
         if: inputs.project_url != ''
         run: |
@@ -93,6 +140,8 @@ jobs:
           IDLE_MIN: ${{ inputs.idle_minutes }}
           CACHE_HIT: ${{ steps['target-cache'].outputs['cache-hit'] }}
           CACHE_MATCHED: ${{ steps['target-cache'].outputs['cache-matched-key'] }}
+          WORK_CACHE_HIT: ${{ steps['work-restore'].outputs['cache-hit'] }}
+          WORK_CACHE_KEY: ${{ steps['work-restore'].outputs['cache-matched-key'] }}
           BIN_PATH: ${{ inputs.bin_path }}
         run: |
           set -e
@@ -107,6 +156,8 @@ jobs:
           CACHE_HIT = os.environ.get("CACHE_HIT", "")
           CACHE_MATCHED = os.environ.get("CACHE_MATCHED", "")
           BIN_PATH = os.environ.get("BIN_PATH", "")
+          WORK_CACHE_HIT = os.environ.get("WORK_CACHE_HIT", "")
+          WORK_CACHE_KEY = os.environ.get("WORK_CACHE_KEY", "")
 
           def req(path, method="GET", body=None, etag=None, long=False):
               url = API + path + "?ref=" + BRANCH if "?" not in path else API + path
@@ -194,6 +245,12 @@ jobs:
                   d = json.loads(raw)
                   if d["nonce"] != last_nonce:
                       last_nonce = d["nonce"]
+                      if d.get("quit"):
+                          put_content("out.json", {"schema": "hub-cmd-readout/1", "nonce": last_nonce,
+                              "exit_code": 0, "stdout": "quit: 值守正常退出，工作缓存 post-save 将触发",
+                              "stderr": "", "elapsed_ms": 0})
+                          print("收到 quit，正常退出", flush=True)
+                          break
                       t0 = time.time()
                       env = dict(os.environ); env.update(d.get("env") or {})
                       cwd = os.path.join(os.getcwd(), d.get("cwd") or ".")
@@ -225,7 +282,8 @@ jobs:
                             "exit_code": rc, "stdout": out[-8000:], "stderr": err[-2000:],
                             "elapsed_ms": int((time.time()-t0)*1000),
                             "bin_sha12": bin_sha(), "runner": os.environ.get("RUNNER_OS",""),
-                            "cache_hit": CACHE_HIT, "cache_matched_key": CACHE_MATCHED}
+                            "cache_hit": CACHE_HIT, "cache_matched_key": CACHE_MATCHED,
+                            "work_cache_hit": WORK_CACHE_HIT, "work_cache_key": WORK_CACHE_KEY}
                       if step_readouts: rd["step_readouts"] = step_readouts
                       if up:
                           rd["upload_written"] = True
