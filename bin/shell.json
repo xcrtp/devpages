@@ -1,0 +1,8 @@
+{
+  "schema": "hub-shell/1",
+  "session": "dev",
+  "branch": "shell/dev",
+  "poll_ms": 300,
+  "run_id": "",
+  "note": "值守 runner 上项目由外部注入；命令经 cmd.json/out.json 往返；__put 特殊命令回传文件。"
+}

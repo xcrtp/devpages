@@ -18,10 +18,30 @@ on:
         required: false
         default: "20"
         type: string
-      patch:
-        description: 叠加 patch 名（与 remote-build 同口径）
+      project_url:
+        description: 可选：开会话时直接克隆的仓库（空=纯通道，项目由 hub clone / hub send 注入）
         required: false
-        default: zela-list-tag2.patch
+        default: ""
+        type: string
+      project_dir:
+        description: 克隆目标目录
+        required: false
+        default: project
+        type: string
+      cache_path:
+        description: 可选：编译缓存目录（空=不取缓存）
+        required: false
+        default: ""
+        type: string
+      build_cmd:
+        description: 可选：开会话时执行一次的构建命令
+        required: false
+        default: ""
+        type: string
+      bin_path:
+        description: 可选：产物路径，用于 out.json 的 bin_sha12 读数
+        required: false
+        default: ""
         type: string
 
 permissions:
@@ -41,35 +61,27 @@ jobs:
         with:
           fetch-depth: 1
 
-      # 一次性准备：二进制、源码、target 全留在 runner 上，之后命令不再拉缓存。
-      - name: 拉取上游并叠加 patch
+      # 不假定任何项目：项目由外部显式注入。
+      - name: 注入项目（可选）
+        if: inputs.project_url != ''
         run: |
           set -e
-          git clone --depth 1 https://github.com/xcrtp/zela.git zela-src
-          if [ -n "${{ inputs.patch }}" ] && [ -f "patches/${{ inputs.patch }}" ]; then
-            git -C zela-src apply "$(pwd)/patches/${{ inputs.patch }}"
-          fi
-          echo "上游 HEAD: $(git -C zela-src rev-parse HEAD)"
+          git clone --depth 1 "${{ inputs.project_url }}" "${{ inputs.project_dir }}"
+          echo "项目 HEAD: $(git -C '${{ inputs.project_dir }}' rev-parse HEAD)"
 
-      - name: 取回编译缓存
+      - name: 取回编译缓存（可选）
         id: target-cache
+        if: inputs.cache_path != ''
         uses: actions/cache@v4
         with:
-          path: zela-src/target
-          key: zela-target-musl-${{ hashFiles('zela-src/Cargo.lock') }}-${{ hashFiles('patches/**') }}
+          path: ${{ inputs.cache_path }}
+          key: hub-target-${{ inputs.session }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
-            zela-target-musl-
+            hub-target-${{ inputs.session }}-
 
-      - name: 编译出本地二进制
-        run: |
-          set -e
-          command -v musl-gcc >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools; }
-          rustup target add x86_64-unknown-linux-musl
-          cargo build --release --manifest-path zela-src/Cargo.toml -p zela-cli --target x86_64-unknown-linux-musl
-          strip zela-src/target/x86_64-unknown-linux-musl/release/zela || true
-          cp zela-src/target/x86_64-unknown-linux-musl/release/zela ./zela-bin
-          chmod +x ./zela-bin
-          sha256sum ./zela-bin | cut -c1-12
+      - name: 构建（可选）
+        if: inputs.build_cmd != ''
+        run: ${{ inputs.build_cmd }}
 
       # 值守：ETag 条件请求，304 不计入 REST 配额，故轮询粒度可压到 300ms。
       - name: 值守轮询
@@ -81,6 +93,7 @@ jobs:
           IDLE_MIN: ${{ inputs.idle_minutes }}
           CACHE_HIT: ${{ steps['target-cache'].outputs['cache-hit'] }}
           CACHE_MATCHED: ${{ steps['target-cache'].outputs['cache-matched-key'] }}
+          BIN_PATH: ${{ inputs.bin_path }}
         run: |
           set -e
           cat > /tmp/watch.py <<'PYEOF'
@@ -93,6 +106,7 @@ jobs:
           IDLE = int(os.environ["IDLE_MIN"]) * 60
           CACHE_HIT = os.environ.get("CACHE_HIT", "")
           CACHE_MATCHED = os.environ.get("CACHE_MATCHED", "")
+          BIN_PATH = os.environ.get("BIN_PATH", "")
 
           def req(path, method="GET", body=None, etag=None, long=False):
               url = API + path + "?ref=" + BRANCH if "?" not in path else API + path
@@ -127,7 +141,7 @@ jobs:
               if c not in (200, 201): print("put_bytes 失败", c, r[:200], flush=True)
               return c == 200 or c == 201
 
-          # 大文件不塞 contents API 的 base64 承载，改走已实证的 orphan 强推。
+          # 大文件不塞 contents API 的 base64 承载，改走 orphan 强推。
           def put_via_branch(raw, name):
               import tempfile
               br = "cache/" + os.environ["SESSION"]
@@ -158,6 +172,10 @@ jobs:
                   return p.returncode, p.stdout, p.stderr
               except subprocess.TimeoutExpired as e:
                   return 124, e.stdout or "", "timeout"
+
+          def bin_sha():
+              if not BIN_PATH or not os.path.isfile(BIN_PATH): return ""
+              return hashlib.sha256(open(BIN_PATH, "rb").read()).hexdigest()[:12]
 
           etag, last_nonce, deadline = "", "", time.time() + IDLE
           last_hb = 0.0
@@ -203,12 +221,10 @@ jobs:
                       elif d.get("cmd"):
                           rc, out, err = run_step(d, env, os.getcwd())
 
-                      sha = subprocess.run(["bash","-c","sha256sum ./zela-bin | cut -c1-12"],
-                                           capture_output=True, text=True).stdout.strip()
                       rd = {"schema": "hub-cmd-readout/1", "nonce": last_nonce,
                             "exit_code": rc, "stdout": out[-8000:], "stderr": err[-2000:],
                             "elapsed_ms": int((time.time()-t0)*1000),
-                            "bin_sha12": sha, "runner": os.environ.get("RUNNER_OS",""),
+                            "bin_sha12": bin_sha(), "runner": os.environ.get("RUNNER_OS",""),
                             "cache_hit": CACHE_HIT, "cache_matched_key": CACHE_MATCHED}
                       if step_readouts: rd["step_readouts"] = step_readouts
                       if up:
@@ -216,7 +232,6 @@ jobs:
                           rd["upload_path"] = up["path"]
                           rd["upload_size"] = len(ub)
                           rd["upload_sha12"] = hashlib.sha256(ub).hexdigest()[:12]
-                      # 会话内编译读数：命令含 cargo build 时直接给增量命中与耗时。
                       probe = d.get("cmd") or " ".join(s["cmd"] for s in (d.get("steps") or []))
                       if "cargo build" in probe:
                           rd["compile_seconds"] = round(time.time()-t0, 2)

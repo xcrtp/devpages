@@ -248,21 +248,27 @@ fn brief() {
     println!();
     for line in read("交付说明.md").lines().take(14) { println!("{}", line); }
     println!();
-    println!("项目上下文: {}", list_dir("contexts", ".md").iter()
-        .map(|s| s.trim_end_matches(".md").to_string()).collect::<Vec<_>>().join(" / "));
+    let pj = read("bin/project.json");
+    let pname = json_str(&pj, "name");
+    println!("当前项目: {}", if pname.is_empty() { "（外部注入：hub clone / hub send / hub rrun）" } else { pname.as_str() });
     println!("渐进披露: {}", list_dir("skills/references", ".md").iter()
         .map(|s| s.trim_end_matches(".md").to_string()).collect::<Vec<_>>().join(" / "));
-    println!("子模块: {}", read(".gitmodules").lines().filter(|l| l.starts_with("[submodule")).count());
-    println!("同步后端: {}（多远程分支隔离）", repo());
+    println!("Memory:   {} 条（追加式，索引可全读）", mem_active(&mem_entries()).len());
+    println!("同步后端: {}（多远程分支隔离，只作通道）", repo());
     println!();
-    println!("下一条: hub context <项目> | hub skill <名> | hub peers | hub status | hub doctor");
+    println!("下一条: hub project | hub clone <url> | hub skill <名> | hub peers | hub doctor");
 }
 
 fn context(proj: &str) {
     let p = format!("contexts/{}.md", proj);
     if !exists(&p) {
-        eprintln!("未知项目 {}；可用: {}", proj, list_dir("contexts", ".md").iter()
-            .map(|s| s.trim_end_matches(".md")).collect::<Vec<_>>().join(" / "));
+        let avail = list_dir("contexts", ".md");
+        if avail.is_empty() {
+            eprintln!("本包不含任何项目内容。外部注入: hub clone <url> / hub send <文件>；口吻陈述放 contexts/<名>.md 后再 hub context <名>");
+        } else {
+            eprintln!("未知项目 {}；可用: {}", proj, avail.iter()
+                .map(|s| s.trim_end_matches(".md").to_string()).collect::<Vec<_>>().join(" / "));
+        }
         std::process::exit(2);
     }
     print!("{}", read(&p));
@@ -284,46 +290,37 @@ fn skill(name: Option<&str>) {
 }
 
 fn status() {
-    println!("## hub status — 包完整性读数\n");
+    println!("## hub status — 包完整性读数（项目无关骨架）\n");
     let items = [
         ("交付说明.md", "交付说明"), ("回复规范.md", "回复规范"), ("协作手册.md", "协作手册"),
-        ("skills/SKILL.md", "skill 入口"), ("skills/references/devpages.md", "同步设计"),
-        ("contexts/zela.md", "zela 上下文"), ("contexts/tela.md", "tela 上下文"),
-        ("zela_spec/声明面.md", "声明面 spec"), ("zela_spec/归位.md", "归位 spec"),
-        (".gitmodules", "子模块清单"), ("env/rust-env-rebuild-kit/setup.sh", "rust 重建脚本"),
-        ("env/rust-env-rebuild-kit/rustup-init", "rust 种子"),
-        (".github/workflows/remote-build.yml", "远程编译工作流"),
-        ("bin/cache.json", "二进制缓存索引"), ("frontend/形态说明.md", "前端形态"),
+        ("skills/SKILL.md", "skill 入口"), ("skills/references/memory.md", "Memory 设计"),
+        ("skills/references/workspace.md", "工作区设计"), ("skills/references/devpages.md", "通道设计"),
+        ("checks/shapes.json", "判据声明"), ("memory/index.json", "Memory 索引"),
+        ("memory/entries.jsonl", "Memory 条目"), ("bin/cache.json", "通道索引"),
+        ("bin/shell.json", "会话形状"), ("bin/project.json", "当前项目指针"),
+        (".github/workflows/shell.yml", "值守工作流"),
+        (".github/workflows/remote-build.yml", "构建工作流"), ("src/main.rs", "管理器源码"),
     ];
     for (p, label) in items { println!("{:<16} {}", label, hex_yes(p)); }
-    println!();
-    for d in ["zela","zela_spec","tela","frontend","skills/references","contexts","env","bin"] {
+    println!("\n单二进制     {}", hex_yes("hub"));
+    for d in ["skills/references","memory","checks","bin","contexts",".github/workflows"] {
         let n = fs::read_dir(root().join(d)).map(|it| it.filter_map(|e| e.ok()).count()).unwrap_or(0);
         println!("目录 {:<18} {} 项", d, n);
     }
-    println!("\nskill 参考 {} 份；项目上下文 {} 份",
-        list_dir("skills/references", ".md").len(), list_dir("contexts", ".md").len());
+    println!("\nskill 参考 {} 份；项目内容 0 份（项目由外部注入）",
+        list_dir("skills/references", ".md").len());
 }
 
 fn doctor() {
-    println!("## hub doctor — 环境与子模块\n");
-    let kit = root().join("env/rust-env-rebuild-kit/setup.sh");
-    if kit.exists() {
-        print!("rust 重建: ");
-        match Command::new("sh").arg(&kit).stdout(Stdio::null()).stderr(Stdio::null()).status() {
-            Ok(s) if s.success() => println!("✅ 可重建"),
-            _ => println!("❌ 重建失败（镜像/网络）"),
-        }
-    } else { println!("rust 重建: ❌ kit 缺失"); }
-    for sm in ["zela", "zela_spec"] {
-        let out = Command::new("git").args(["-C", &root().join(sm).to_string_lossy(), "rev-parse", "--short", "HEAD"]).output();
-        match out {
-            Ok(o) if o.status.success() => println!("子模块 {:<10} ✅ {}", sm, String::from_utf8_lossy(&o.stdout).trim()),
-            _ => println!("子模块 {:<10} ❌ 非 git 仓", sm),
-        }
+    println!("## hub doctor — 单二进制与通道复核\n");
+    println!("单二进制:   {}（hub，零依赖纯 std）", hex_yes("hub"));
+    let mut skeleton = 0;
+    for p in ["交付说明.md","回复规范.md","协作手册.md","skills/SKILL.md",
+              "memory/index.json","checks/shapes.json",".github/workflows/shell.yml"] {
+        if exists(p) { skeleton += 1; }
     }
-    print!("二进制缓存: ");
-    if read("bin/cache.json").contains("\"status\"") { println!("✅ 索引在位") } else { println!("❌ 索引缺失") }
+    println!("骨架:       {}/7 项在位", skeleton);
+    println!("Memory:     {} 条 / 状态枚举 {}", mem_active(&mem_entries()).len(), json_str(&mem_idx(), "status_enum"));
     print!("同步后端: ");
     match api("GET", "branches?per_page=100", None) {
         Some(s) => println!("✅ {} 可达，{} 个分支", repo(), s.matches("\"name\"").count()),
@@ -341,10 +338,19 @@ fn doctor() {
                 json_all_scalars(&s, "total_count").first().cloned().unwrap_or_else(|| "?".into())),
             None => println!("并发 run:   ⚠ 未探测"),
         }
+        let br = shell_branch(&session());
+        match api_raw(&format!("contents/heartbeat.json?ref={}", br)) {
+            Some(b) => {
+                let t = String::from_utf8_lossy(&b).into_owned();
+                let age = iso_epoch(&json_str(&t, "at")).map(|x| now_epoch().saturating_sub(x));
+                println!("值守:       {}", match age { Some(a) if a <= 15 => format!("✅ 在线（{}s 前）", a), Some(a) => format!("⚠ 心跳停 {}s", a), None => "⚠ 心跳不可解析".into() });
+            },
+            None => println!("值守:       ⚠ 无心跳形状（会话未启动或已空闲退出）"),
+        }
     }
+    println!("\n项目内容不在包内；开发时由 hub clone / hub send / hub rrun 注入远端。");
 }
 
-// ── 新增：agent 发现、分支隔离、提交交流 ────────────────────────────
 fn branches() -> Vec<String> {
     api("GET", "branches?per_page=100", None)
         .map(|s| json_items(&s, "name")).unwrap_or_default()
@@ -400,8 +406,8 @@ fn sync(branch_name: &str) {
     if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
     let name = env::var("HUB_AGENT").unwrap_or_else(|_| "hub".into());
     let target = if branch_name.is_empty() { format!("agent/{}", name) } else { branch_name.to_string() };
-    let shape = format!("{{\n  \"schema\": \"hub-agent-shape/1\",\n  \"name\": \"{}\",\n  \"shape\": \"包 {} / spec {} / zela上下文 {}\",\n  \"reads\": \"status,doctor,skill,context\",\n  \"branch\": \"{}\"\n}}\n",
-        name, sha12("交付说明.md"), sha12("zela_spec/声明面.md"), sha12("contexts/zela.md"), target);
+    let shape = format!("{{\n  \"schema\": \"hub-agent-shape/1\",\n  \"name\": \"{}\",\n  \"shape\": \"包 {} / 声明面 {} / 项目指针 {}\",\n  \"reads\": \"status,doctor,skill,project\",\n  \"branch\": \"{}\"\n}}\n",
+        name, sha12("交付说明.md"), sha12("checks/shapes.json"), sha12("bin/project.json"), target);
     let content = b64_encode(shape.as_bytes());
     let path = format!("agents/{}.json", name);
     // 同路径已存在需带 sha 才能更新
@@ -422,6 +428,9 @@ fn sync(branch_name: &str) {
 // ── 远程编译与缓存（devpages 为唯一后端）────────────────────────────
 fn remote_build(project: &str, patch: &str) {
     let tk = token();
+    let project = if project.is_empty() { json_str(&read("bin/project.json"), "name") } else { project.to_string() };
+    if project.is_empty() { println!("❌ 需要项目名：hub remote-build <项目> [patch]（或先 hub clone 设当前项目）"); return; }
+    let project = project.as_str();
     let inputs = if patch.is_empty() { format!("{{\"project\":\"{}\"}}", project) }
                  else { format!("{{\"project\":\"{}\",\"patch\":\"{}\"}}", project, patch) };
     let body = format!("{{\"ref\":\"main\",\"inputs\":{}}}", inputs);
@@ -431,7 +440,7 @@ fn remote_build(project: &str, patch: &str) {
         return;
     }
     match api("POST", "actions/workflows/remote-build.yml/dispatches", Some(&body)) {
-        Some(s) if s.trim().is_empty() => println!("✅ 已触发远程编译（204）；用 hub cache-get 取回"),
+        Some(s) if s.trim().is_empty() => println!("✅ 已触发远程编译（204）；用 hub cache-get <文件> 或 hub get 取回"),
         Some(s) => println!("远端返回: {}", s.trim()),
         None => println!("❌ 触发失败"),
     }
@@ -454,17 +463,21 @@ fn patch_submit(path: &str) {
         Some(s) => println!("远端返回: {}", s.trim()),
         None => println!("❌ 提交失败"),
     }
-    println!("下一步: 核 patches/index.json 的 base_sha，再 hub remote-build zela {}", name);
+    println!("下一步: 核 patches/index.json 的 base_sha，再 hub remote-build <项目> {}", name);
 }
 
 /// 取回归位：不再单独跑 dispatch + 独立分支，统一由值守 put 通道回传。
-fn cache_get() { shell_get("zela-bin", "zela-bin"); }
+fn cache_get(name: &str) {
+    let n = if name.is_empty() { json_str(&read("bin/cache.json"), "artifact") } else { name.to_string() };
+    if n.is_empty() { println!("用法: hub cache-get <远端文件>（或 bin/cache.json 里给 artifact）"); return; }
+    shell_get(&n, "");
+}
 
 /// 用完即弃：删掉独立缓存分支的 ref，不留历史、不回填。
 fn cache_drop() {
     if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
     let cfg = read("bin/cache.json");
-    let branch = { let b = json_str(&cfg, "cache_branch"); if b.is_empty() { "cache/zela-bin".into() } else { b } };
+    let branch = { let b = json_str(&cfg, "cache_branch"); if b.is_empty() { format!("cache/{}", session()) } else { b } };
     // DELETE git/refs/heads/<分支>，分支名里的 / 直接带在路径中即可。
     match api("DELETE", &format!("git/refs/heads/{}", branch), None) {
         Some(s) if s.trim().is_empty() => println!("✅ 已删除独立分支 {}（本地 bin/ 取回产物保留）", branch),
@@ -477,7 +490,7 @@ fn cache_drop() {
 fn build_readout() {
     if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
     let Some(bytes) = api_raw("contents/build-readout.json?ref=main") else {
-        println!("❌ 后端还没有读数；先 hub remote-build zela"); return;
+        println!("❌ 后端还没有读数；先 hub remote-build <项目>"); return;
     };
     let s = String::from_utf8_lossy(&bytes);
     let hit = json_scalar(&s, "cache_hit");
@@ -1098,31 +1111,81 @@ fn pack(out: &str) {
     }
 }
 
+/// 当前项目指针：覆盖式形状，只记指向，不含项目内容。
+fn project_show() {
+    let pj = read("bin/project.json");
+    println!("## hub project — 当前项目指针（覆盖式，项目内容不在包内）\n");
+    if pj.is_empty() { println!("（未设）"); }
+    else {
+        for k in ["schema", "name", "source", "dir", "injected_by"] {
+            println!("{:<14} {}", k, json_str(&pj, k));
+        }
+        println!("at             {}", json_scalar(&pj, "at"));
+    }
+    println!("\n注入方式: hub clone <url> [目录] | hub send <本地文件> [远端路径] | hub rrun 'git clone <url>'");
+    println!("项目内容在远端工作目录里，包内永远只有这一份指针。");
+}
+
+/// 仓库克隆开发：显式走远端值守，并把当前项目指针覆盖式写回包内。
+fn project_clone(url: &str, dir: &str) {
+    if url.is_empty() { println!("用法: hub clone <仓库 url> [目录]"); return; }
+    let name = if dir.is_empty() {
+        url.trim_end_matches('/').rsplit('/').next().unwrap_or("repo").trim_end_matches(".git").to_string()
+    } else { dir.to_string() };
+    let txt = format!("{{\n  \"schema\": \"hub-project/1\",\n  \"name\": \"{}\",\n  \"source\": \"{}\",\n  \"dir\": \"{}\",\n  \"injected_by\": \"hub clone\",\n  \"at\": {}\n}}\n",
+        esc(&name), esc(url), esc(&name), now_epoch());
+    if fs::write(root().join("bin/project.json"), &txt).is_err() { println!("❌ 写不了 bin/project.json"); return; }
+    println!("项目指针   → {} ({})", name, url);
+    let cmd = if dir.is_empty() { format!("git clone --depth 1 {}", url) }
+              else { format!("git clone --depth 1 {} {}", url, dir) };
+    rrun(&cmd, ".");
+}
+
 fn usage() {
-    println!("hub — 自包含包管理器\n\
-用法:\n  hub brief                 会话开场最小上下文\n  hub context <zela|tela>    项目上下文回复\n  hub skill [名]             渐进式披露（无参列索引）\n  hub status                 包完整性读数（sha 前 12 位）\n  hub doctor                 环境、子模块与同步后端复核\n  hub peers                  Agent 形状只读发现\n  hub branch <名>            建立隔离远程分支\n  hub sync [分支]            提交形状声明做 Agent 交流\n  hub remote-build <项目> [patch]  触发远程编译（可叠加 patch）
-  hub patch <本地.patch>      提交 patch 到同步后端\n  hub cache-get              归位别名：经值守回传 zela-bin\n  hub cache-drop             用完即弃：删除独立缓存分支
-  hub build-readout          读远端编译缓存读数
-  hub shell [名]             开值守会话（默认 dev）
-  hub lrun <命令> [cwd]       本地执行（计数埋点）
-  hub rrun <命令> [cwd]       远端值守执行（计数埋点）
-  hub run <命令> [cwd]        归位别名：同 rrun
-  hub mem [子命令]            Memory 索引 / 追加 / 搜索 / 展开 / Topic
-  hub run '__put <文件>'       特殊命令：让值守回传文件
-  hub run '__send <本地> [远端]' 特殊命令：上传到 runner
-  hub send <本地文件> [远端路径]  反向通道（同 __send）
-  hub steps <步骤.json>         串式命令，一次往返
-  hub which                    值守存活探测（心跳）
-  hub check                    呈现判据声明与当前读数
-  hub get <远端文件> [本地名]   同 __put 的人用入口
-  hub shell-drop [名]         删会话分支\n  hub pack <输出.zip>         重新打自包含包\n\
-环境: HUB_ROOT / HUB_TOKEN / HUB_REPO / HUB_AGENT");
+    println!("hub — 单二进制 · 项目无关的自包含工具包\n\
+核心: 包内只有工具与项目无关骨架；项目由 hub clone / hub send / hub rrun 注入远端开发。\n\
+用法:\n\
+  开场与形状\n\
+    hub brief                 会话开场最小上下文\n\
+    hub project               当前项目指针（覆盖式）\n\
+    hub status                 包完整性读数\n\
+    hub doctor                 单二进制与通道复核\n\
+    hub skill [名]             渐进式披露（无参列索引）\n\
+    hub context <名>           外部注入的口吻陈述\n\
+    hub check                  呈现判据声明与当前读数\n\
+  项目注入与命令转发（不做自动分发）\n\
+    hub clone <url> [目录]     远端仓库克隆 + 设当前项目\n\
+    hub send <本地> [远端路径]  上传文件到远端 runner\n\
+    hub lrun <命令> [cwd]       本地执行（计数埋点）\n\
+    hub rrun <命令> [cwd]       远端值守执行（计数埋点）\n\
+    hub run <命令> [cwd]        归位别名：同 rrun\n\
+    hub steps <步骤.json>       串式命令，一次往返\n\
+    hub run '__put <文件>'       特殊命令：让值守回传文件\n\
+    hub get <远端文件> [本地名]   同 __put 的人用入口\n\
+  Memory（追加式、结构化、渐进披露）\n\
+    hub mem [子命令]           索引 / 追加 / 搜索 / 展开 / Topic\n\
+  值守与同步后端\n\
+    hub shell [名]             开值守会话（默认 dev）\n\
+    hub which                  值守存活探测（心跳）\n\
+    hub shell-drop [名]        删会话分支 + cancel run\n\
+    hub branch <名>            建立隔离远程分支\n\
+    hub sync [分支]            提交形状声明做 Agent 交流\n\
+    hub peers                  Agent 形状只读发现\n\
+    hub patch <本地.patch>     提交 patch 到同步后端\n\
+    hub remote-build <项目> [patch]  触发远程编译\n\
+    hub cache-get [文件]       经值守回传产物\n\
+    hub cache-drop             用完即弃：删除独立缓存分支\n\
+    hub build-readout          读远端编译缓存读数\n\
+    hub pack <输出.zip>        重新打自包含包\n\
+环境: HUB_ROOT / HUB_TOKEN / HUB_REPO / HUB_AGENT / HUB_BRIEF_EVERY");
 }
 
 fn main() {
     let a: Vec<String> = env::args().skip(1).collect();
     match a.first().map(|s| s.as_str()) {
         Some("brief") | None => brief(),
+        Some("project") => project_show(),
+        Some("clone") => project_clone(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or("")),
         Some("context") => context(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("skill") => skill(a.get(1).map(|s| s.as_str())),
         Some("status") => status(),
@@ -1130,9 +1193,9 @@ fn main() {
         Some("peers") => peers(),
         Some("branch") => branch(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("sync") => sync(a.get(1).map(|s| s.as_str()).unwrap_or("")),
-        Some("remote-build") => remote_build(a.get(1).map(|s| s.as_str()).unwrap_or("zela"), a.get(2).map(|s| s.as_str()).unwrap_or("")),
+        Some("remote-build") => remote_build(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or("")),
         Some("patch") => patch_submit(a.get(1).map(|s| s.as_str()).unwrap_or("")),
-        Some("cache-get") => cache_get(),
+        Some("cache-get") => cache_get(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("cache-drop") => cache_drop(),
         Some("build-readout") => build_readout(),
         Some("which") => shell_which(),

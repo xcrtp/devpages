@@ -1,6 +1,6 @@
 {
   "schema": "hub-shape-declaration/1",
-  "note": "命令、回执、心跳与 Memory 应当长成的形状；由第三方检查侧复算，hub 只呈现",
+  "note": "命令、回执、心跳、Memory 与项目指针应当长成的形状；由第三方检查侧复算，hub 只呈现",
   "cmd.json": "nonce；cmd | steps | upload | put 四选一；cwd；timeout",
   "out.json": "nonce, exit_code, stdout, stderr, elapsed_ms, bin_sha12, cache_hit；可选 put_* / upload_* / compile_* / step_readouts",
   "heartbeat.json": "schema, session, at, nonce, branch（5s 粒度，新鲜度阈值 15s）",
@@ -8,5 +8,6 @@
   "cache_branch": "大文件单 blob（orphan 强推，读完即回收）",
   "memory/index.json": "schema / status_enum / 权重表 / brief_top_n / brief_every（可全读）",
   "memory/entries.jsonl": "追加式一行一条：id, ts, agent, topic, status, summary, body, sha；close 事件 kind+ref 不改写原条",
-  "bin/runtime.json": "覆盖式会话级：count, topic, access（id:n 列表）；易失，新会话归零"
+  "bin/runtime.json": "覆盖式会话级：count, topic, access（id:n 列表）；易失，新会话归零",
+  "bin/project.json": "覆盖式当前项目指针：schema, name, source, dir, injected_by, at；不含项目内容"
 }
