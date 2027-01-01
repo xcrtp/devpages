@@ -1270,6 +1270,13 @@ fn shell_submit(shape: &str) -> Option<String> {
         }
     }
     if !committed { println!("❌ 提交命令失败：cmd.json 形状被并发改写（重试 4 次仍 409）"); return None; }
+    // 并行 inbox：每命令一份唯一形状，互不覆盖；cmd.json 只作最新一条的兼容读数。
+    let inbox = format!("contents/cmd/{}.json", nonce);
+    let ibody = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"}}",
+        nonce, b64_encode(shape.as_bytes()), br);
+    if api("PUT", &inbox, Some(&ibody)).is_none() {
+        println!("⚠ inbox 形状未写入，回退到 cmd.json 单通道");
+    }
     // 唯一收敛：out/<nonce>.json.nonce == cmd.json.nonce。心跳停只作提示，不作为放弃条件
     //（长命令期间 busy 由心跳线程的 reason 读数区分，不再误判成退出）。
     // 并行回执按 nonce 寻址；out.json 保留最后一份作兼容读数。
