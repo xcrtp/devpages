@@ -1,0 +1,13 @@
+diff --git a/crates/app/zela-commands/src/commands/list.rs b/crates/app/zela-commands/src/commands/list.rs
+index afd224f..5b48252 100644
+--- a/crates/app/zela-commands/src/commands/list.rs
++++ b/crates/app/zela-commands/src/commands/list.rs
+@@ -26,7 +26,7 @@ pub fn run(host: &dyn CommandHost) -> Result<Response, String> {
+             language: format!("{:?}", demo.language),
+         })
+         .collect();
+-    host.diagnostic(Level::Info, &format!("内置作品 {} 件", demos.len()));
++    host.diagnostic(Level::Info, &format!("内置作品 {} 件 [PATCHED-BY-HUB-2]", demos.len()));
+     Ok(Response::List(ListSummary { demos }))
+ }
+ 
