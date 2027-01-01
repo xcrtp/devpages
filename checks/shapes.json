@@ -1,7 +1,7 @@
 {
   "schema": "hub-shape-declaration/1",
   "note": "命令、回执、心跳、Memory、项目指针与持久配置应当长成的形状；由第三方检查侧复算，loom 只呈现",
-  "cmd.json": "nonce；cmd | steps | upload | put 四选一；cwd；timeout",
+  "cmd.json": "nonce；cmd | steps | upload | put | quit 五选一；cwd；timeout",
   "out.json": "nonce, exit_code, stdout, stderr, elapsed_ms, bin_sha12, cache_hit；可选 put_* / upload_* / compile_* / step_readouts",
   "heartbeat.json": "schema, session, at, nonce, branch（5s 粒度，新鲜度阈值 15s）",
   "file": "小文件原始字节（base64 承载，≤1 MiB）",
@@ -9,6 +9,7 @@
   "memory/index.json": "schema / status_enum / 权重表 / brief_top_n / brief_every（可全读）",
   "memory/entries.jsonl": "追加式一行一条：id, ts, agent, topic, status, summary, body, sha；close 事件 kind+ref 不改写原条",
   "bin/runtime.json": "覆盖式会话级：count, topic, access（id:n 列表）；易失，新会话归零",
+  "bin/work-cache.json": "显式注册的 paths / setup；runner 重启时恢复",
   "bin/project.json": "覆盖式当前项目指针：schema, name, source, dir, injected_by, at；不含项目内容",
   "loom.config.json": "根目录持久配置：schema, repository, agent, pat_file, note, env_override；不含凭证",
   ".loom_token": "PAT 文件：随本地包、由 pat_file 指向；不进远程仓、不进 git、不进读数"
