@@ -1203,6 +1203,9 @@ fn hb_state() -> (bool, String) {
         return (false, "无心跳形状（会话未启动或已空闲退出）".into());
     };
     let t = String::from_utf8_lossy(&b).into_owned();
+    if json_str(&t, "schema").is_empty() {
+        return (false, "无心跳形状（会话未启动或已空闲退出）".into());
+    }
     let at = json_str(&t, "at");
     match iso_epoch(&at).map(|x| now_epoch().saturating_sub(x)) {
         Some(a) if a <= 20 => (true, format!("心跳 {}s 前", a)),
