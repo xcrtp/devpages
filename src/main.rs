@@ -1302,6 +1302,20 @@ fn shell_submit(shape: &str) -> Option<String> {
                 }
             }
         }
+        if !hinted && t0.elapsed().as_secs() >= 5 {
+            let bust2 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos()).unwrap_or(0);
+            if let Some(b) = api_raw(&format!("contents/jobs.json?ref={}&n={}", br, bust2)) {
+                let j = String::from_utf8_lossy(&b);
+                for o in json_objs(&j, "pending") {
+                    if json_str(&o, "nonce") == nonce {
+                        println!("ℹ 同 workspace 交接中，命令已排队（旧 run {}，blocked={}）；不傻等、不拒收",
+                            json_str(&j, "waiting_run"), json_str(&j, "blocked_workspaces"));
+                        break;
+                    }
+                }
+            }
+        }
         if !hinted && t0.elapsed().as_secs() >= 25 {
             let (_, why) = hb_state();
             println!("ℹ 命令仍在等待回执（{}）；心跳只作提示，不放弃", why);
@@ -1321,7 +1335,7 @@ fn shell_submit(shape: &str) -> Option<String> {
 
 /// 项目相关短命令走值守 runner。
 /// `__put <文件>` 是特殊命令：让值守把该文件回传给 loom，不执行 shell。
-fn shell_run(cmd: &str, cwd: &str, timeout: u64) {
+fn shell_run(cmd: &str, cwd: &str, timeout: u64, workspace: &str) {
     if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
     if let Some(rest) = cmd.strip_prefix("__put ") {
         return shell_get(rest.trim(), "");
@@ -1332,8 +1346,8 @@ fn shell_run(cmd: &str, cwd: &str, timeout: u64) {
     }
     let br = shell_branch(&session());
     let nonce = shell_nonce(cmd);
-    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"{}\",\"cwd\":\"{}\",\"timeout\":{}}}",
-        nonce, esc(cmd), esc(cwd), timeout);
+    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"{}\",\"cwd\":\"{}\",\"timeout\":{},\"workspace\":\"{}\"}}",
+        nonce, esc(cmd), esc(cwd), timeout, esc(workspace));
     let t0 = std::time::Instant::now();
     let Some(t) = shell_submit(&shape) else { println!("❌ 命令未回执（见上方理由；以 nonce 为唯一收敛）"); return; };
     println!("## loom run — {}（{}）\n", cmd, br);
@@ -1372,7 +1386,7 @@ fn shell_get(remote: &str, local: &str) {
     if remote.is_empty() { println!("用法: loom get <远端文件> [本地名]"); return; }
     let br = shell_branch(&session());
     let nonce = shell_nonce(&format!("put:{}", remote));
-    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":300,\"put\":\"{}\"}}",
+    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":300,\"workspace\":\"scratch\",\"put\":\"{}\"}}",
         nonce, esc(remote));
     let t0 = std::time::Instant::now();
     let Some(t) = shell_submit(&shape) else { println!("❌ 值守未回执；先 loom shell 开会话"); return; };
@@ -2076,12 +2090,71 @@ fn shell_quit() -> bool {
     let (fresh, _) = hb_state();
     if !fresh { return false; }
     let nonce = shell_nonce("quit");
-    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":90,\"quit\":true}}", nonce);
+    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":90,\"workspace\":\"scratch\",\"quit\":true}}", nonce);
     shell_submit(&shape).is_some()
 }
 
 
 
+
+
+// ── workspace：cwd + cmd 模式映射（config 内嵌，避免每次显式指定）────
+fn glob_prefix(pat: &str, val: &str) -> bool {
+    if pat.is_empty() || pat == "*" { return true; }
+    if let Some(pre) = pat.strip_suffix('*') { return val.starts_with(pre); }
+    pat == val
+}
+/// 取 "key": { ... } 的平衡对象文本（config 内嵌段用，避免落到嵌套数组）。
+fn json_obj_seg(s: &str, key: &str) -> String {
+    let k = format!("\"{}\"", key);
+    let pos = match s.find(&k) { Some(p) => p + k.len(), None => return String::new() };
+    let rest = &s[pos..];
+    let lb = match rest.find('{') { Some(p) => p, None => return String::new() };
+    let mut depth = 0i32;
+    for (i, c) in rest[lb..].char_indices() {
+        if c == '{' { depth += 1; }
+        else if c == '}' { depth -= 1; if depth == 0 { return rest[lb..lb+i+1].to_string(); } }
+    }
+    String::new()
+}
+fn ws_seg() -> String { json_obj_seg(&cfg(), "workspaces") }
+fn ws_default(cfg: &str) -> String {
+    let d = json_str(cfg, "default");
+    if d.is_empty() { "main".into() } else { d }
+}
+fn ws_rules(cfg: &str) -> Vec<String> {
+    json_objs(cfg, "rules")
+}
+/// 规则顺序首命中；cwd 与 cmd 双条件 AND、缺省通配。
+fn ws_match(cfg: &str, cwd: &str, cmd: &str) -> String {
+    for o in ws_rules(cfg) {
+        let c = json_str(&o, "cwd"); let m = json_str(&o, "cmd");
+        if glob_prefix(&c, cwd) && glob_prefix(&m, cmd) {
+            let w = json_str(&o, "workspace");
+            if !w.is_empty() { return w; }
+        }
+    }
+    ws_default(cfg)
+}
+/// 从根目录 config 的 workspaces 段复算；无配置回落 main。
+fn workspace_for(cwd: &str, cmd: &str) -> String {
+    ws_match(&ws_seg(), cwd, cmd)
+}
+fn workspace_show(a: &[String]) {
+    let cwd = a.get(0).map(|s| s.as_str()).unwrap_or(".");
+    let cmd = a.get(1).map(|s| s.as_str()).unwrap_or("");
+    let seg = ws_seg();
+    println!("## loom workspace — cwd + cmd 模式映射（config 内嵌）\n");
+    println!("default     {}", ws_default(&seg));
+    println!("规则        {} 条", ws_rules(&seg).len());
+    for o in ws_rules(&seg) {
+        println!("  cwd={} cmd={} → {}", if json_str(&o,"cwd").is_empty() { "*".into() } else { json_str(&o,"cwd") },
+            if json_str(&o,"cmd").is_empty() { "*".into() } else { json_str(&o,"cmd") }, json_str(&o,"workspace"));
+    }
+    println!("\n本次       cwd={} cmd={}", cwd, cmd);
+    println!("归属       {}", ws_match(&seg, cwd, cmd));
+    println!("\n归属是排队门闩域，不是缓存分区；缓存仍单份，旧 Runner post-save 是唯一写入点。");
+}
 
 // ── 并行后台命令管理：只读读数 + 显式 kill ────────────────────────────
 fn jobs_show() {
@@ -2129,7 +2202,7 @@ fn handover_show() {
 fn job_kill(nonce: &str) {
     if nonce.is_empty() { println!("用法: loom kill <nonce>"); return; }
     let n = shell_nonce(&format!("kill:{}", nonce));
-    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":90,\"kill\":\"{}\"}}",
+    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":90,\"workspace\":\"scratch\",\"kill\":\"{}\"}}",
         n, esc(nonce));
     let Some(t) = shell_submit(&shape) else { println!("❌ kill 未回执"); return; };
     println!("## loom kill — {}", nonce);
@@ -2142,7 +2215,7 @@ fn job_kill(nonce: &str) {
 
 /// rrun 选项：默认 90s，长命令必须显式指定 --timeout N 或 --long(900s)。
 fn rrun_opts(a: &[String]) {
-    let mut timeout = 90u64; let mut i = 0;
+    let mut timeout = 90u64; let mut i = 0; let mut ws_override = String::new();
     while i < a.len() {
         match a[i].as_str() {
             "--long" => { timeout = 900; i += 1; },
@@ -2152,15 +2225,18 @@ fn rrun_opts(a: &[String]) {
                 if v == 0 || v > 3600 { println!("用法: --timeout <1..3600 秒>"); return; }
                 timeout = v; i += 1;
             },
+            "--workspace" => { i += 1; ws_override = a.get(i).cloned().unwrap_or_default(); i += 1; },
             _ => break,
         }
     }
     let cmd = a.get(i).map(|s| s.as_str()).unwrap_or("");
     let cwd = a.get(i + 1).map(|s| s.as_str()).unwrap_or(".");
-    if cmd.is_empty() { println!("用法: loom rrun [--long|--timeout N] <命令> [cwd]"); return; }
+    if cmd.is_empty() { println!("用法: loom rrun [--long|--timeout N|--workspace W] <命令> [cwd]"); return; }
+    let ws = if ws_override.is_empty() { workspace_for(cwd, cmd) } else { ws_override };
     counted_bump();
     println!("超时        {} s{}", timeout, if timeout == 90 { "（默认；长命令用 --long/--timeout）" } else { "（显式指定）" });
-    shell_run(cmd, cwd, timeout);
+    println!("workspace   {}{}", ws, if ws_override.is_empty() { "（config 映射）" } else { "（显式覆盖）" });
+    shell_run(cmd, cwd, timeout, &ws);
 }
 
 fn shell_drop(s: &str) {
@@ -2240,7 +2316,7 @@ fn project_clone(url: &str, dir: &str) {
     let cmd = if dir.is_empty() { format!("git clone --depth 1 {}", url) }
               else { format!("git clone --depth 1 {} {}", url, dir) };
     counted_bump();
-    shell_run(&cmd, ".", 90);
+    shell_run(&cmd, ".", 90, &workspace_for(".", &cmd));
 }
 
 fn usage() {
@@ -2268,6 +2344,7 @@ fn usage() {
     loom work-cache [show|add|setup|del|push]  注册 runner 重启恢复的工作缓存\n\
     loom rrun [--long|--timeout N] <命令>  默认 90s，长命令须显式指定\n\
     loom jobs | loom kill <nonce> | loom handover  后台命令精细管理\n\
+    loom workspace [cwd] [命令]  cwd+cmd 模式映射（config 内嵌）\n\
     loom lrun <命令> [cwd]       本地执行（计数埋点）\n\
     loom rrun <命令> [cwd]       远端值守执行（计数埋点）\n\
     loom run <命令> [cwd]        归位别名：同 rrun\n\
@@ -2333,6 +2410,7 @@ fn main() {
         Some("lrun") => lrun(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or(".")),
         Some("rrun") | Some("run") => rrun_opts(&a[1..]),
         Some("jobs") => jobs_show(),
+        Some("workspace") => workspace_show(&a[1..]),
         Some("handover") => handover_show(),
         Some("kill") => job_kill(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("shell-drop") => shell_drop(a.get(1).map(|s| s.as_str()).unwrap_or("")),
@@ -2432,5 +2510,39 @@ mod tests {
         assert_eq!(json_scalar(&s, "count"), "7");
         assert_eq!(json_str(&s, "topic"), "devpages");
         assert_eq!(access_get(&json_str(&s, "access"), "m1"), 2);
+    }
+}
+
+#[cfg(test)]
+mod ws_tests {
+    use super::*;
+    const SEG: &str = r#"{"default":"main","rules":[{"cwd":"src*","cmd":"cargo *","workspace":"rust-build"},{"cwd":"/tmp/zela*","cmd":"bun *","workspace":"zela-web"},{"cmd":"echo *","workspace":"scratch"}]}"#;
+
+    #[test] fn glob_前缀() {
+        assert!(glob_prefix("src*", "src/target"));
+        assert!(glob_prefix("cargo *", "cargo build --release"));
+        assert!(glob_prefix("", "anything"));
+        assert!(glob_prefix("*", "anything"));
+        assert!(glob_prefix("exact", "exact"));
+        assert!(!glob_prefix("src*", "lib/other"));
+        assert!(!glob_prefix("exact", "exact2"));
+    }
+    #[test] fn 对象段提取不吃嵌套数组() {
+        let c = r#"{"schema":"hub-config/1","workspaces":{"default":"main","rules":[{"cwd":"src*","cmd":"cargo *","workspace":"rust-build"}]},"agent":"loom"}"#;
+        let seg = json_obj_seg(c, "workspaces");
+        assert!(seg.contains("\"default\""));
+        assert_eq!(ws_rules(&seg).len(), 1);
+        assert_eq!(ws_default(&seg), "main");
+    }
+    #[test] fn 双条件_AND_顺序首命中() {
+        assert_eq!(ws_match(SEG, "src", "cargo build"), "rust-build");
+        assert_eq!(ws_match(SEG, "src", "echo hi"), "scratch");   // cwd 不符首条，落第三条
+        assert_eq!(ws_match(SEG, "/tmp/zela", "bun install"), "zela-web");
+        assert_eq!(ws_match(SEG, ".", "sleep 20"), "main");       // default 兜底
+        assert_eq!(ws_match(SEG, "lib", "cargo test"), "main");
+    }
+    #[test] fn 无配置回落_main() {
+        assert_eq!(ws_match("", ".", "echo ok"), "main");
+        assert_eq!(ws_default(""), "main");
     }
 }
