@@ -1322,11 +1322,11 @@ fn shell_run(cmd: &str, cwd: &str) {
     let reg = json_str(&t, "work_cache_registry_key");
     if !wh.is_empty() || !wk.is_empty() {
         println!("工作缓存    hit {} / 当前 run 读到 {}", if wh.is_empty() { "-".into() } else { wh.clone() },
-            if wk.is_empty() { "-".into() } else { wk.clone() });
+            if wk.is_empty() { reg.clone() } else { wk.clone() });
     }
     if !reg.is_empty() {
         println!("注册 key    后端 main {}", reg);
-        if wh != "true" || wk.is_empty() {
+        if wh != "true" {
             println!("ℹ 本次未命中工作缓存；注册形状需一次正常退出触发 post-save 才落盘（cancel 不保存）");
         }
     }
