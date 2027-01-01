@@ -794,6 +794,273 @@ fn hub_check() {
     println!("\n呈现到此为止；形状是否合规由独立检查侧复算，不写回本包。");
 }
 
+// ── Memory：追加式、结构化、渐进披露；只做记录，不立法 ──────────────
+// GAPS 烂在纯 Markdown 每次必须全读；这里索引极轻可全读，条目按需展开。
+
+#[derive(Clone)]
+struct MemEntry {
+    id: String, ts: u64, agent: String, topic: String, status: String,
+    summary: String, body: String, sha: String, kind: String, ref_id: String,
+}
+
+fn mem_path() -> std::path::PathBuf { root().join("memory/entries.jsonl") }
+fn mem_idx() -> String { read("memory/index.json") }
+fn runtime_path() -> std::path::PathBuf { root().join("bin/runtime.json") }
+
+/// 会话级、易失、覆盖式计数形状；新会话归零合理。
+struct Runtime { count: u64, topic: String, access: String }
+fn runtime_load() -> Runtime {
+    let s = read("bin/runtime.json");
+    Runtime {
+        count: json_scalar(&s, "count").parse().unwrap_or(0),
+        topic: json_str(&s, "topic"),
+        access: json_str(&s, "access"),
+    }
+}
+fn runtime_save(r: &Runtime) {
+    let _ = fs::create_dir_all(runtime_path().parent().unwrap_or(&root()));
+    let txt = format!("{{\n  \"schema\": \"hub-runtime/1\",\n  \"count\": {},\n  \"topic\": \"{}\",\n  \"access\": \"{}\"\n}}\n",
+        r.count, esc(&r.topic), esc(&r.access));
+    let _ = fs::write(runtime_path(), txt);
+}
+
+/// 访问表 "id:n,id:n" → 计数；LRU 的输入，不另立机制。
+fn access_get(access: &str, id: &str) -> u64 {
+    access.split(',').find_map(|p| {
+        let mut it = p.split(':');
+        if it.next() == Some(id) { it.next()?.parse().ok() } else { None }
+    }).unwrap_or(0)
+}
+fn access_bump(access: &str, ids: &[String]) -> String {
+    let mut parts: Vec<(String, u64)> = access.split(',')
+        .filter(|p| !p.is_empty())
+        .filter_map(|p| { let mut it = p.split(':'); Some((it.next()?.to_string(), it.next()?.parse().unwrap_or(0))) })
+        .collect();
+    for id in ids {
+        if let Some(x) = parts.iter_mut().find(|(k, _)| k == id) { x.1 += 1; }
+        else { parts.push((id.clone(), 1)); }
+    }
+    parts.sort_by(|a, b| a.0.cmp(&b.0));
+    parts.iter().map(|(k, n)| format!("{}:{}", k, n)).collect::<Vec<_>>().join(",")
+}
+
+fn mem_entries() -> Vec<MemEntry> {
+    let txt = fs::read_to_string(mem_path()).unwrap_or_default();
+    txt.lines().filter(|l| !l.trim().is_empty()).map(|l| MemEntry {
+        id: json_str(l, "id"), ts: json_scalar(l, "ts").parse().unwrap_or(0),
+        agent: json_str(l, "agent"), topic: json_str(l, "topic"),
+        status: json_str(l, "status"), summary: json_str(l, "summary"),
+        body: json_str(l, "body"), sha: json_str(l, "sha"),
+        kind: json_str(l, "kind"), ref_id: json_str(l, "ref"),
+    }).collect()
+}
+
+/// 现算 active 视图：close 事件不改写原条，只把被引条目标为 closed。
+fn mem_active(all: &[MemEntry]) -> Vec<MemEntry> {
+    let closed: Vec<String> = all.iter().filter(|e| e.kind == "close")
+        .map(|e| e.ref_id.clone()).collect();
+    let mut out: Vec<MemEntry> = all.iter().filter(|e| e.kind.is_empty())
+        .map(|e| { let mut x = e.clone(); if closed.contains(&e.id) { x.status = "closed".into(); } x })
+        .collect();
+    out.sort_by(|a, b| a.ts.cmp(&b.ts).then(a.id.cmp(&b.id)));
+    out
+}
+
+fn mem_weight(e: &MemEntry, idx: &str, topic: &str, access: &str, now: u64) -> i64 {
+    let w = |k: &str, d: i64| -> i64 { json_scalar(idx, k).parse().unwrap_or(d) };
+    let st = match e.status.as_str() {
+        "open" => w("w_open", 3), "pending" => w("w_pending", 4),
+        "tbd" => w("w_tbd", 2), _ => w("w_closed", 0),
+    };
+    let tw = if !topic.is_empty() && e.topic == topic { w("w_topic", 5) } else { 0 };
+    let ac = (access_get(access, &e.id) as i64).min(w("access_cap", 10)) * w("w_access", 1);
+    let age = now.saturating_sub(e.ts) / 60; // 分钟
+    let rc = if age < 10 { w("w_recency", 3) } else if age < 60 { 2 } else if age < 1440 { 1 } else { 0 };
+    st + tw + ac + rc
+}
+
+fn mem_top(n: usize, topic: &str) -> Vec<(MemEntry, i64)> {
+    let idx = mem_idx();
+    let rt = runtime_load();
+    let now = now_epoch();
+    let mut v: Vec<(MemEntry, i64)> = mem_active(&mem_entries()).into_iter()
+        .map(|e| { let w = mem_weight(&e, &idx, topic, &rt.access, now); (e, w) }).collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(b.0.ts.cmp(&a.0.ts)));
+    v.truncate(n);
+    v
+}
+
+fn mem_line(e: &MemEntry, w: i64, now: u64) -> String {
+    let age = now.saturating_sub(e.ts);
+    let ago = if age < 60 { format!("{}s", age) } else if age < 3600 { format!("{}m", age/60) } else { format!("{}h", age/3600) };
+    format!("  {} [w={}] {} {} · {} · {} · {}", e.id, w, e.status, e.topic, e.summary, ago, e.sha)
+}
+
+/// Memory 只做记录：命令面是索引 / 追加 / 搜索 / 展开 / 关联 topic。
+fn mem_cmd(args: &[String]) {
+    let idx = mem_idx();
+    let sub = args.first().map(|s| s.as_str()).unwrap_or("");
+    let n: usize = json_scalar(&idx, "brief_top_n").parse().unwrap_or(3);
+    let rt = runtime_load();
+    let now = now_epoch();
+    match sub {
+        "" | "index" => {
+            println!("## hub mem — 渐进披露索引（可全读）\n");
+            println!("schema      {}", json_str(&idx, "schema"));
+            println!("声明        {}", json_str(&idx, "note"));
+            println!("状态枚举    {}", json_str(&idx, "status_enum"));
+            println!("权重表      {}", json_str(&idx, "weights_note"));
+            println!("条目数      {}（追加式，close 事件不改写原条）", mem_active(&mem_entries()).len());
+            println!("active      {}", if rt.topic.is_empty() { "（未设）" } else { &rt.topic });
+            println!("\nTop-{}（最新 / 未关闭 / 待确定优先，按需 mem show 展开）", n);
+            for (e, w) in mem_top(n, &rt.topic) { println!("{}", mem_line(&e, w, now)); }
+            println!("\n只呈现，不裁定；形状合规由检查侧复算。");
+        },
+        "topics" => {
+            let mut ts: Vec<(String, usize)> = Vec::new();
+            for e in mem_active(&mem_entries()) {
+                if let Some(x) = ts.iter_mut().find(|(t, _)| *t == e.topic) { x.1 += 1; }
+                else { ts.push((e.topic.clone(), 1)); }
+            }
+            ts.sort_by(|a, b| b.1.cmp(&a.1));
+            println!("## hub mem topics — Topic 关联\n");
+            for (t, c) in ts { println!("  {:<24} {} 条", t, c); }
+            println!("\nactive: {}", if rt.topic.is_empty() { "（未设）" } else { &rt.topic });
+        },
+        "topic" => {
+            let t = args.get(1).cloned().unwrap_or_default();
+            let mut r = runtime_load(); r.topic = t.clone(); runtime_save(&r);
+            println!("✅ active topic → {}", if t.is_empty() { "（清空）" } else { &t });
+        },
+        "add" => {
+            let topic = args.get(1).cloned().unwrap_or_default();
+            let status = args.get(2).cloned().unwrap_or_else(|| "open".into());
+            let summary = args.get(3).cloned().unwrap_or_default();
+            let body = args.get(4).cloned().unwrap_or_default();
+            if topic.is_empty() || summary.is_empty() { println!("用法: hub mem add <topic> <status> <summary> [body]"); return; }
+            if !json_str(&idx, "status_enum").contains(&format!("\"{}\"", status)) {
+                println!("❌ 拒收：状态 {} 不在枚举内（不立法，只按封闭表准入）", status); return;
+            }
+            let all = mem_entries();
+            let id = format!("m{:04}", all.len() + 1);
+            let ts = now_epoch();
+            let agent = env::var("HUB_AGENT").unwrap_or_else(|_| "agent".into());
+            let canon = format!("{}|{}|{}|{}|{}", id, ts, agent, topic, summary);
+            let sha = hex6(canon.as_bytes());
+            let line = format!("{{\"id\":\"{}\",\"ts\":{},\"agent\":\"{}\",\"topic\":\"{}\",\"status\":\"{}\",\"summary\":\"{}\",\"body\":\"{}\",\"sha\":\"{}\"}}\n",
+                esc(&id), ts, esc(&agent), esc(&topic), esc(&status), esc(&summary), esc(&body), sha);
+            let _ = fs::create_dir_all(root().join("memory"));
+            match fs::OpenOptions::new().create(true).append(true).open(mem_path()) {
+                Ok(mut f) => { let _ = f.write_all(line.as_bytes()); println!("✅ 追加 {} [{}] {} · {} · sha {}", id, status, topic, summary, sha); },
+                Err(_) => println!("❌ 追加失败: {}", mem_path().display()),
+            }
+        },
+        "close" => {
+            let target = args.get(1).cloned().unwrap_or_default();
+            let active = mem_active(&mem_entries());
+            if !active.iter().any(|e| e.id == target) { println!("❌ 找不到 {}", target); return; }
+            let all = mem_entries();
+            let id = format!("m{:04}", all.len() + 1);
+            let line = format!("{{\"id\":\"{}\",\"ts\":{},\"agent\":\"{}\",\"kind\":\"close\",\"ref\":\"{}\"}}\n",
+                id, now_epoch(), esc(&env::var("HUB_AGENT").unwrap_or_else(|_| "agent".into())), esc(&target));
+            match fs::OpenOptions::new().create(true).append(true).open(mem_path()) {
+                Ok(mut f) => { let _ = f.write_all(line.as_bytes()); println!("✅ 追加 close 事件 {} → {}（原条不改写）", id, target); },
+                Err(_) => println!("❌ 追加失败"),
+            }
+        },
+        "search" => {
+            let kw = args.get(1).cloned().unwrap_or_default();
+            let tf = args.get(2).cloned().unwrap_or_default();
+            let sf = args.get(3).cloned().unwrap_or_default();
+            let hits: Vec<MemEntry> = mem_active(&mem_entries()).into_iter().filter(|e| {
+                (kw.is_empty() || e.summary.contains(&kw) || e.body.contains(&kw) || e.topic.contains(&kw))
+                    && (tf.is_empty() || e.topic == tf) && (sf.is_empty() || e.status == sf)
+            }).collect();
+            let mut r = runtime_load();
+            r.access = access_bump(&r.access, &hits.iter().map(|e| e.id.clone()).collect::<Vec<_>>());
+            runtime_save(&r);
+            println!("## hub mem search — \"{}\" [topic={} status={}]\n", kw, tf, sf);
+            println!("命中 {} 条（只给索引行，不展开 body）", hits.len());
+            for e in &hits { println!("{}", mem_line(e, mem_weight(e, &idx, &r.topic, &r.access, now), now)); }
+            println!("\n命中即登记访问（LRU 输入）；要正文 hub mem show <id>。");
+        },
+        "show" => {
+            let id = args.get(1).cloned().unwrap_or_default();
+            let Some(e) = mem_active(&mem_entries()).into_iter().find(|x| x.id == id) else { println!("❌ 找不到 {}", id); return; };
+            let canon = format!("{}|{}|{}|{}|{}", e.id, e.ts, e.agent, e.topic, e.summary);
+            let ok = hex6(canon.as_bytes()) == e.sha;
+            let mut r = runtime_load();
+            r.access = access_bump(&r.access, &[e.id.clone()]); runtime_save(&r);
+            println!("## hub mem show — {}\n", e.id);
+            println!("topic {} · status {} · agent {} · ts {} · sha {} {}", e.topic, e.status, e.agent, e.ts, e.sha,
+                if ok { "✅ 可审计" } else { "⚠ 校验不符" });
+            println!("摘要 {}", e.summary);
+            if !e.body.is_empty() { println!("\n--- body（按需展开）---\n{}", e.body); }
+        },
+        _ => println!("用法: hub mem [index|topics|topic <名>|add <topic> <status> <summary> [body]|close <id>|search <词> [topic] [status]|show <id>]"),
+    }
+}
+
+/// 计数触发的 brief：本地壳层打印，远端 cmd.json / out.json 一字节不改。
+fn brief_inject(count: u64, topic: &str) {
+    let idx = mem_idx();
+    let n: usize = json_scalar(&idx, "brief_top_n").parse().unwrap_or(3);
+    println!("## hub brief（第 {} 次命令，自动插入）\n", count);
+    println!("规则锚点    顶层 交付说明.md / 回复规范.md / 协作手册.md（按需 hub skill 展开，不全文）");
+    println!("环境        干活在易失高速层；交付去 /data/workspace；存档靠 zip + 每会话重建");
+    println!("命令面      lrun 本地 / rrun 远端，不做自动分发；判据由检查侧复算");
+    println!("active      {}", if topic.is_empty() { "（未设）" } else { topic });
+    println!("\nMemory Top-{}（最新 / 未关闭 / 待确定优先）", n);
+    let now = now_epoch();
+    let top = mem_top(n, topic);
+    if top.is_empty() { println!("  （无条目）"); }
+    for (e, w) in &top { println!("{}", mem_line(e, *w, now)); }
+    println!("\n提醒，不是准入；不进主干、不参与拒收。\n");
+}
+
+/// 任何命令都过这里计数；LRU 由 active topic 下的条目吃到访问事件。
+fn counted_bump() -> (u64, String) {
+    let mut r = runtime_load();
+    r.count += 1;
+    let idx = mem_idx();
+    let every: u64 = env::var("HUB_BRIEF_EVERY").ok().and_then(|x| x.parse().ok())
+        .unwrap_or_else(|| json_scalar(&idx, "brief_every").parse().unwrap_or(5));
+    let ids: Vec<String> = mem_active(&mem_entries()).into_iter()
+        .filter(|e| !r.topic.is_empty() && e.topic == r.topic && e.status != "closed")
+        .map(|e| e.id).collect();
+    r.access = access_bump(&r.access, &ids);
+    runtime_save(&r);
+    if every > 0 && r.count % every == 0 { brief_inject(r.count, &r.topic); }
+    (r.count, r.topic)
+}
+
+/// lrun：明确走本地。不做自动分发。
+fn lrun(cmd: &str, cwd: &str) {
+    if cmd.is_empty() { println!("用法: hub lrun <命令> [cwd]"); return; }
+    counted_bump();
+    let dir = if std::path::Path::new(cwd).is_absolute() { std::path::PathBuf::from(cwd) } else { root().join(cwd) };
+    let t0 = std::time::Instant::now();
+    let out = Command::new("sh").arg("-c").arg(cmd).current_dir(&dir).output();
+    println!("## hub lrun — {}（本地）\n", cmd);
+    match out {
+        Ok(o) => {
+            println!("exit_code   {}", o.status.code().unwrap_or(-1));
+            println!("elapsed_ms  {}", t0.elapsed().as_millis());
+            let so = String::from_utf8_lossy(&o.stdout); let se = String::from_utf8_lossy(&o.stderr);
+            if !so.trim().is_empty() { println!("\n--- stdout ---\n{}", so.trim_end()); }
+            if !se.trim().is_empty() { println!("\n--- stderr ---\n{}", se.trim_end()); }
+        },
+        Err(e) => println!("❌ 本地执行失败: {}", e),
+    }
+}
+
+/// rrun：明确走远端值守。不做自动分发。
+fn rrun(cmd: &str, cwd: &str) {
+    if cmd.is_empty() { println!("用法: hub rrun <命令> [cwd]"); return; }
+    counted_bump();
+    shell_run(cmd, cwd);
+}
+
 fn shell_drop(s: &str) {
     let s = if s.is_empty() { session() } else { s.to_string() };
     let s = s.as_str();
@@ -835,7 +1102,10 @@ fn usage() {
   hub patch <本地.patch>      提交 patch 到同步后端\n  hub cache-get              归位别名：经值守回传 zela-bin\n  hub cache-drop             用完即弃：删除独立缓存分支
   hub build-readout          读远端编译缓存读数
   hub shell [名]             开值守会话（默认 dev）
-  hub run <命令> [cwd]        经值守 runner 跑短命令
+  hub lrun <命令> [cwd]       本地执行（计数埋点）
+  hub rrun <命令> [cwd]       远端值守执行（计数埋点）
+  hub run <命令> [cwd]        归位别名：同 rrun
+  hub mem [子命令]            Memory 索引 / 追加 / 搜索 / 展开 / Topic
   hub run '__put <文件>'       特殊命令：让值守回传文件
   hub run '__send <本地> [远端]' 特殊命令：上传到 runner
   hub send <本地文件> [远端路径]  反向通道（同 __send）
@@ -869,7 +1139,10 @@ fn main() {
         Some("steps") => shell_steps(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("shell") => shell_open(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("get") => shell_get(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or("")),
-        Some("run") => shell_run(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or(".")),
+        Some("mem") => mem_cmd(&a[1..]),
+        Some("lrun") => lrun(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or(".")),
+        Some("rrun") => rrun(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or(".")),
+        Some("run") => rrun(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or(".")),
         Some("shell-drop") => shell_drop(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("pack") => pack(a.get(1).map(|s| s.as_str()).unwrap_or("hub.zip")),
         Some(_) => usage(),

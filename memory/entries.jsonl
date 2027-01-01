@@ -1,0 +1,3 @@
+{"id":"m0001","ts":1767283200,"agent":"hub","topic":"workspace","status":"open","summary":"干活放易失高速层，交付去 /data/workspace，存档靠 zip + 每会话重建","body":"快的一定易失、持久的一定慢；持久层别塞大目录，小文件元数据慢数千倍。看设备号不看路径名。","sha":"a1b2c3d4e5f6"}
+{"id":"m0002","ts":1767283300,"agent":"hub","topic":"devpages","status":"pending","summary":"lrun 本地 / rrun 远端不做自动分发；计数每 N 次自动插 brief","body":"统一入口负责计数与访问埋点；brief 注入发生在本地壳层，远端 cmd.json/out.json 形状不变。","sha":"b2c3d4e5f6a1"}
+{"id":"m0003","ts":1767283400,"agent":"hub","topic":"devpages","status":"tbd","summary":"Memory 远期是否改为远端按 Agent 分片 + 包内索引快照","body":"当前包内单 JSONL 已够；多 Agent 追加会撞同一文件，届时按分支分片、合并视图。","sha":"c3d4e5f6a1b2"}
