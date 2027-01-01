@@ -338,24 +338,351 @@ fn json_items(s: &str, key: &str) -> Vec<String> {
     out
 }
 
+/// 非 ASCII 路径（中文文档名）必须百分号编码后才能进 GitHub API URL。
+fn urlenc(s: &str) -> String {
+    let mut o = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => o.push(b as char),
+            _ => o.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    o
+}
+
+// ── 模板层：文档级 / 集合级；二进制只认角色，不认文档名 ──────────
+// 角色封闭表：index / norm / reference / context
+const ROLES: [&str; 4] = ["index", "norm", "reference", "context"];
+
+/// 取 "key": [ {..}, {..} ] 里的顶层对象文本。
+fn json_objs(s: &str, key: &str) -> Vec<String> {
+    let k = format!("\"{}\"", key);
+    let pos = match s.find(&k) { Some(p) => p + k.len(), None => return vec![] };
+    let rest = &s[pos..];
+    let lb = match rest.find('[') { Some(p) => p, None => return vec![] };
+    let mut depth = 0i32; let mut start: Option<usize> = None; let mut out = vec![];
+    for (i, c) in rest[lb+1..].char_indices() {
+        match c {
+            '{' => { if depth == 0 { start = Some(i); } depth += 1; },
+            '}' => { depth -= 1; if depth == 0 {
+                        if let Some(st) = start.take() { out.push(rest[lb+1+st..lb+1+i+1].to_string()); }
+                    } },
+            ']' => if depth == 0 { break; },
+            _ => {}
+        }
+    }
+    out
+}
+
+#[derive(Clone)]
+struct TEntry { path: String, role: String, sha: String }
+struct Tpl { name: String, source: String, entries: Vec<TEntry> }
+
+fn tpl_is_local(src: &str) -> bool { Path::new(src).is_dir() }
+fn tpl_branch(name: &str) -> String { format!("template/{}", name) }
+
+fn tpl_entries(txt: &str) -> Vec<TEntry> {
+    json_objs(txt, "files").iter().map(|o| TEntry {
+        path: json_str(o, "path"), role: json_str(o, "role"), sha: json_str(o, "sha"),
+    }).filter(|e| !e.path.is_empty() && ROLES.contains(&e.role.as_str())).collect()
+}
+
+fn tpl_load(src: &str) -> Option<Tpl> {
+    let txt = if tpl_is_local(src) {
+        fs::read_to_string(Path::new(src).join("template.json")).ok()?
+    } else {
+        let raw = api_raw(&format!("contents/template.json?ref={}", tpl_branch(src)))?;
+        String::from_utf8_lossy(&raw).into_owned()
+    };
+    if txt.is_empty() { return None; }
+    let name = { let n = json_str(&txt, "name"); if n.is_empty() { src.to_string() } else { n } };
+    Some(Tpl { name, source: src.to_string(), entries: tpl_entries(&txt) })
+}
+
+fn tpl_body(t: &Tpl, path: &str) -> Option<Vec<u8>> {
+    if tpl_is_local(&t.source) { fs::read(Path::new(&t.source).join(path)).ok() }
+    else { api_raw(&format!("contents/{}?ref={}", urlenc(path), tpl_branch(&t.name))) }
+}
+
+/// 工作区当前模板（落盘的只读副本）。
+fn active_tpl() -> Option<Tpl> {
+    let txt = read("template.json");
+    if txt.is_empty() { return None; }
+    Some(Tpl { name: json_str(&txt, "name"), source: json_str(&txt, "source"),
+               entries: tpl_entries(&txt) })
+}
+fn role_paths(role: &str) -> Vec<String> {
+    active_tpl().map(|t| t.entries.iter().filter(|e| e.role == role)
+        .map(|e| e.path.clone()).collect()).unwrap_or_default()
+}
+fn stem(p: &str) -> String {
+    Path::new(p).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+fn write_at(base: &Path, rel: &str, data: &[u8]) -> bool {
+    let p = base.join(rel);
+    if let Some(d) = p.parent() { let _ = fs::create_dir_all(d); }
+    fs::write(p, data).is_ok()
+}
+
+/// 中性骨架：纯形状，不含任何开发环境或开发要求的内容。
+fn skeleton(repo_v: &str, agent_v: &str) -> Vec<(&'static str, String)> {
+    vec![
+        ("hub.config.json", format!("{{\n  \"schema\": \"hub-config/1\",\n  \"repository\": \"{}\",\n  \"agent\": \"{}\",\n  \"pat_file\": \".hub_token\",\n  \"note\": \"仓库、Agent 与 PAT 路径；PAT 实体不进远程\",\n  \"env_override\": \"HUB_REPO / HUB_AGENT / HUB_PAT_FILE / HUB_TOKEN 优先于本文件\"\n}}\n", esc(repo_v), esc(agent_v))),
+        ("memory/index.json", "{\n  \"schema\": \"hub-mem-index/1\",\n  \"status_enum\": \"open, pending, tbd, closed\",\n  \"brief_top_n\": 3,\n  \"brief_every\": 5,\n  \"weights\": \"status + topic + LRU + recency\"\n}\n".into()),
+        ("memory/entries.jsonl", String::new()),
+        ("bin/cache.json", "{\n  \"schema\": \"hub-cache/2\",\n  \"artifact\": \"\",\n  \"cache_key\": \"\",\n  \"status\": \"idle\",\n  \"note\": \"仓库与 Agent 从根目录配置读取；编译在远端 runner，产物按需回传。\"\n}\n".into()),
+        ("bin/project.json", String::new()),
+        ("bin/runtime.json", "{\n  \"schema\": \"hub-runtime/1\",\n  \"count\": 0,\n  \"topic\": \"\",\n  \"access\": \"\"\n}\n".into()),
+        ("bin/shell.json", "{\n  \"schema\": \"hub-shell/1\",\n  \"session\": \"dev\",\n  \"branch\": \"shell/dev\",\n  \"poll_ms\": 300,\n  \"note\": \"命令经 cmd.json/out.json 往返；__put 特殊命令回传文件。\"\n}\n".into()),
+        ("checks/shapes.json", "{\n  \"schema\": \"hub-shapes/1\",\n  \"note\": \"由第三方检查侧复算，二进制只呈现。\",\n  \"hub.config.json\": \"repository / agent / pat_file\",\n  \"template.json\": \"schema, name, source, files(path, role, sha)\"\n}\n".into()),
+        (".gitignore", "src/target/\n.hub_token\n".into()),
+    ]
+}
+
+fn tpl_manifest_text(name: &str, source: &str, files: &[(String, String, Vec<u8>)]) -> String {
+    let mut lines = String::new();
+    for (p, r, b) in files {
+        lines.push_str(&format!("    {{\"path\":\"{}\",\"role\":\"{}\",\"sha\":\"{}\"}},\n",
+            esc(p), esc(r), hex6(b)));
+    }
+    let lines = lines.trim_end_matches(",\n");
+    format!("{{\n  \"schema\": \"hub-template/1\",\n  \"name\": \"{}\",\n  \"source\": \"{}\",\n  \"files\": [\n{}\n  ]\n}}\n",
+        esc(name), esc(source), lines)
+}
+
+/// 写一份模板到本地目录（源模板不动）。
+fn tpl_write_local(base: &Path, name: &str, files: &[(String, String, Vec<u8>)]) -> bool {
+    let dir = base.join("templates").join(name);
+    let _ = fs::create_dir_all(&dir);
+    if !write_at(&dir, "template.json", tpl_manifest_text(name, "local", files).as_bytes()) { return false; }
+    for (p, _, b) in files { if !write_at(&dir, p, b) { return false; } }
+    true
+}
+
+/// 写一份模板到远端 template/<名> 分支（提交内容做交流）。
+fn put_branch_file(branch: &str, path: &str, data: &[u8]) -> bool {
+    let existing = api("GET", &format!("contents/{}?ref={}", urlenc(path), branch), None)
+        .map(|s| json_str(&s, "sha")).unwrap_or_default();
+    let extra = if existing.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", existing) };
+    let body = format!("{{\"message\":\"template: shape\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
+        b64_encode(data), branch, extra);
+    match api("PUT", &format!("contents/{}", urlenc(path)), Some(&body)) {
+        Some(s) if s.contains("\"content\"") => true, _ => false,
+    }
+}
+fn tpl_push(name: &str, files: &[(String, String, Vec<u8>)]) -> bool {
+    if token().is_empty() { println!("❌ 缺凭证，无法推远端"); return false; }
+    let br = tpl_branch(name);
+    let head = api("GET", "git/ref/heads/main", None).unwrap_or_default();
+    let sha = json_str(&head, "sha");
+    if !sha.is_empty() {
+        let body = format!("{{\"ref\":\"refs/heads/{}\",\"sha\":\"{}\"}}", br, sha);
+        let _ = api("POST", "git/refs", Some(&body));
+    }
+    let mf = tpl_manifest_text(name, &br, files);
+    if !put_branch_file(&br, "template.json", mf.as_bytes()) { return false; }
+    for (p, _, b) in files { if !put_branch_file(&br, p, b) { return false; } }
+    true
+}
+
+/// init / adopt：生成中性骨架 + 投影模板文档。撞同名一律拒收，force 才整体重出。
+fn init_impl(tpl_name: &str, dir: &str, force: bool, adopt: bool) {
+    let t = match tpl_load(tpl_name) {
+        Some(t) => t, None => { println!("❌ 取不到模板 {}", tpl_name); return; }
+    };
+    let base = if dir.is_empty() { PathBuf::from(".") } else { PathBuf::from(dir) };
+    let _ = fs::create_dir_all(&base);
+    let mut made = 0; let mut skipped = 0; let mut refused = 0;
+    for (rel, body) in skeleton(&repo(), &agent_name()) {
+        let p = base.join(rel);
+        if p.exists() && !force { skipped += 1; continue; }
+        if write_at(&base, rel, body.as_bytes()) { made += 1; }
+    }
+    for e in &t.entries {
+        let p = base.join(&e.path);
+        if p.exists() && !force {
+            if adopt { skipped += 1; } else { println!("❌ 拒收：{} 已存在（--force 才覆盖）", e.path); refused += 1; }
+            continue;
+        }
+        match tpl_body(&t, &e.path) {
+            Some(b) => {
+                let got = hex6(&b);
+                if got != e.sha { println!("⚠ {} 钉值不符（{} ≠ {}）", e.path, got, e.sha); }
+                if write_at(&base, &e.path, &b) { made += 1; }
+            },
+            None => println!("❌ 模板缺实体 {}", e.path),
+        }
+    }
+    // 工作区记录当前模板（角色依据），同样受准入约束。
+    let mut lines = String::new();
+    for e in &t.entries { lines.push_str(&format!("    {{\"path\":\"{}\",\"role\":\"{}\",\"sha\":\"{}\"}},\n", esc(&e.path), esc(&e.role), esc(&e.sha))); }
+    let mf = format!("{{\n  \"schema\": \"hub-template/1\",\n  \"name\": \"{}\",\n  \"source\": \"{}\",\n  \"files\": [\n{}\n  ]\n}}\n",
+        esc(&t.name), esc(&t.source), lines.trim_end_matches(",\n"));
+    if !base.join("template.json").exists() || force {
+        write_at(&base, "template.json", mf.as_bytes());
+    }
+    println!("## hub {} — 模板 {}\n", if adopt { "adopt" } else { "init" }, t.name);
+    println!("目标        {}", base.display());
+    println!("来源        {}", t.source);
+    println!("角色        index {} / norm {} / reference {} / context {}",
+        t.entries.iter().filter(|e| e.role=="index").count(),
+        t.entries.iter().filter(|e| e.role=="norm").count(),
+        t.entries.iter().filter(|e| e.role=="reference").count(),
+        t.entries.iter().filter(|e| e.role=="context").count());
+    println!("生成 {} / 跳过 {} / 拒收 {}", made, skipped, refused);
+    println!("\n中性骨架不含任何开发文档；文档全部由模板投影，二进制只认角色。");
+}
+
+/// template from <项目目录> <输出名> <路径[:角色],...>：白名单式裁剪，不自动蒸馏。
+fn template_from(proj: &str, name: &str, spec: &str, push: bool) {
+    if proj.is_empty() || name.is_empty() || spec.is_empty() {
+        println!("用法: hub template from <项目目录> <输出名> <路径[:角色],...> [--push]"); return;
+    }
+    let base = Path::new(proj);
+    let mut files: Vec<(String, String, Vec<u8>)> = vec![];
+    for item in spec.split(',') {
+        let mut it = item.splitn(2, ':');
+        let p = it.next().unwrap_or("").trim();
+        let role = it.next().unwrap_or("reference").trim();
+        if p.is_empty() { continue; }
+        if !ROLES.contains(&role) { println!("❌ 角色 {} 不在封闭表内，跳过 {}", role, p); continue; }
+        match fs::read(base.join(p)) {
+            Ok(b) => files.push((p.to_string(), role.to_string(), b)),
+            Err(_) => println!("❌ 项目里没有 {}，跳过", p),
+        }
+    }
+    if files.is_empty() { println!("❌ 白名单未选出任何文档"); return; }
+    if push {
+        if tpl_push(name, &files) { println!("✅ 模板 {} 已推到 {}（{} 份文档）", name, tpl_branch(name), files.len()); }
+        else { println!("❌ 推送失败"); }
+    } else if tpl_write_local(Path::new("."), name, &files) {
+        println!("✅ 模板 {} 已生成到 templates/{}（{} 份文档）", name, name, files.len());
+        for (p, r, b) in &files { println!("  {:<32} {} {}", p, r, hex6(b)); }
+    } else { println!("❌ 写模板失败"); }
+}
+
+/// extract：按关注面（路径 + 锚点）从具体项目抽出片段，不进门当裁判。
+fn fragment(text: &str, anchor: &str) -> Option<String> {
+    let start = text.find(anchor)?;
+    let rest = &text[start..];
+    let mut end = rest.len();
+    for (i, _) in rest.match_indices('\n') {
+        let after = &rest[i+1..];
+        if after.starts_with('#') { end = i + 1; break; }
+    }
+    Some(rest[..end].to_string())
+}
+fn extract_cmd(proj: &str, focus: &str) {
+    if proj.is_empty() || focus.is_empty() { println!("用法: hub extract <项目目录> <关注面.json>"); return; }
+    let fs_txt = fs::read_to_string(focus).unwrap_or_default();
+    if fs_txt.is_empty() { println!("❌ 关注面文件读不到"); return; }
+    let mut out = String::from("{\n  \"schema\": \"hub-focus-fragments/1\",\n  \"items\": [\n");
+    let mut lines: Vec<String> = vec![];
+    for o in json_objs(&fs_txt, "items") {
+        let p = json_str(&o, "path"); let anchor = json_str(&o, "anchor");
+        let mode = { let m = json_str(&o, "mode"); if m.is_empty() { "replace".to_string() } else { m } };
+        let txt = fs::read_to_string(Path::new(proj).join(&p)).unwrap_or_default();
+        match fragment(&txt, &anchor) {
+            Some(fr) => {
+                println!("抽取 {} · {} → {} 字节", p, anchor, fr.len());
+                lines.push(format!("    {{\"path\":\"{}\",\"anchor\":\"{}\",\"mode\":\"{}\",\"fragment\":\"{}\"}}",
+                    esc(&p), esc(&anchor), esc(&mode), esc(&fr)));
+            },
+            None => println!("⚠ {} 找不到锚点 {}", p, anchor),
+        }
+    }
+    out.push_str(&lines.join(",\n"));
+    out.push_str("\n  ]\n}\n");
+    if fs::write("focus.json", &out).is_ok() { println!("✅ 片段已写 focus.json（{} 条）", lines.len()); }
+}
+
+/// apply：把片段应用到源模板，产出新模板；源模板不动。
+fn apply_cmd(src_tpl: &str, focus: &str, new_name: &str, push: bool) {
+    let t = match tpl_load(src_tpl) { Some(t) => t, None => { println!("❌ 源模板取不到"); return; } };
+    let fs_txt = fs::read_to_string(focus).unwrap_or_default();
+    if fs_txt.is_empty() { println!("❌ 片段文件读不到"); return; }
+    let frags = json_objs(&fs_txt, "items");
+    let mut files: Vec<(String, String, Vec<u8>)> = vec![];
+    for e in &t.entries {
+        let mut body = tpl_body(&t, &e.path).unwrap_or_default();
+        let mut txt = String::from_utf8_lossy(&body).into_owned();
+        for o in &frags {
+            if json_str(o, "path") != e.path { continue; }
+            let anchor = unesc(&json_str(o, "anchor")); let fr = unesc(&json_str(o, "fragment"));
+            let mode = json_str(o, "mode");
+            if let Some(old) = fragment(&txt, &anchor) {
+                if mode == "append" {
+                    if let Some(pos) = txt.find(&old) {
+                        let at = pos + old.len(); txt.insert_str(at, &fr);
+                    }
+                } else { txt = txt.replacen(&old, &fr, 1); }
+                println!("应用 {} · {}（{}）", e.path, anchor, mode);
+            } else { println!("⚠ {} 在源模板里找不到锚点 {}", e.path, anchor); }
+        }
+        body = txt.into_bytes();
+        files.push((e.path.clone(), e.role.clone(), body));
+    }
+    if push {
+        if tpl_push(new_name, &files) { println!("✅ 新模板 {} 已推到 {}（源 {} 不动）", new_name, tpl_branch(new_name), t.name); }
+        else { println!("❌ 推送失败"); }
+    } else if tpl_write_local(Path::new("."), new_name, &files) {
+        println!("✅ 新模板 {} 已生成（源 {} 不动，{} 份文档）", new_name, t.name, files.len());
+        for (p, _, b) in &files { println!("  {:<32} {}", p, hex6(b)); }
+    } else { println!("❌ 写新模板失败"); }
+}
+
+fn template_cmd(a: &[String]) {
+    let sub = a.first().map(|s| s.as_str()).unwrap_or("");
+    match sub {
+        "list" => {
+            println!("## hub template list — 远端模板分支\n");
+            if token().is_empty() { println!("⚠ 缺凭证"); return; }
+            let bs = branches();
+            let ts: Vec<&String> = bs.iter().filter(|b| b.starts_with("template/")).collect();
+            if ts.is_empty() { println!("（无远端模板）"); }
+            for b in ts { println!("  {}", b); }
+        },
+        "show" => {
+            let n = a.get(1).map(|s| s.as_str()).unwrap_or("");
+            match tpl_load(n) {
+                Some(t) => {
+                    println!("## 模板 {}（{}）\n", t.name, t.source);
+                    for e in &t.entries { println!("  {:<14} {:<32} {}", e.role, e.path, e.sha); }
+                },
+                None => println!("❌ 取不到模板 {}", n),
+            }
+        },
+        "from" => template_from(a.get(1).map(|s| s.as_str()).unwrap_or(""),
+            a.get(2).map(|s| s.as_str()).unwrap_or(""),
+            a.get(3).map(|s| s.as_str()).unwrap_or(""),
+            a.iter().any(|x| x == "--push")),
+        _ => println!("用法: hub template [list|show <名>|from <项目目录> <输出名> <路径[:角色],...> [--push]]"),
+    }
+}
+
 // ── 原有命令 ────────────────────────────────────────────────────────
 fn brief() {
     println!("## hub brief — 跨会话最小上下文");
     println!("根: {}", root().display());
     println!();
-    for line in read("交付说明.md").lines().take(14) { println!("{}", line); }
+    match role_paths("index").first() {
+        Some(p) => { for line in read(p).lines().take(14) { println!("{}", line); } },
+        None => println!("（无模板；hub init <模板> 后文档才落地）"),
+    }
     println!();
     let pj = read("bin/project.json");
     let pname = json_str(&pj, "name");
     println!("当前项目: {}", if pname.is_empty() { "（外部注入：hub clone / hub send / hub rrun）" } else { pname.as_str() });
-    println!("渐进披露: {}", list_dir("skills/references", ".md").iter()
-        .map(|s| s.trim_end_matches(".md").to_string()).collect::<Vec<_>>().join(" / "));
+    let refs: Vec<String> = role_paths("reference").iter().map(|p| stem(p)).collect();
+    println!("渐进披露: {}", if refs.is_empty() { "（无模板）".into() } else { refs.join(" / ") });
+    if let Some(t) = active_tpl() { println!("模板:       {}（{} 份文档）", t.name, t.entries.len()); }
     println!("Memory:   {} 条（追加式，索引可全读）", mem_active(&mem_entries()).len());
     println!("同步后端: {}（多远程分支隔离，只作通道）", repo());
     println!("Agent:       {} / PAT 文件 {}（{}）", agent_name(), pat_file(),
         if pat_bytes().is_empty() { "❌ 缺失" } else { "✅ 在位" });
     println!();
-    println!("下一条: hub config | hub project | hub clone <url> | hub skill <名> | hub doctor");
+    println!("下一条: hub config | hub init | hub template list | hub skill <名> | hub doctor");
 }
 
 fn context(proj: &str) {
@@ -374,42 +701,49 @@ fn context(proj: &str) {
 }
 
 fn skill(name: Option<&str>) {
+    let t = match active_tpl() {
+        Some(t) => t,
+        None => { println!("无模板；先 hub init <模板>，文档级内容才落地"); return; }
+    };
     match name {
-        None => { println!("## 渐进式披露索引\n"); print!("{}", read("skills/SKILL.md")); }
+        None => {
+            println!("## 渐进式披露索引 — 模板 {}\n", t.name);
+            for e in &t.entries { println!("  {:<12} {:<36} {}", e.role, e.path, e.sha); }
+            println!("\n索引由 manifest 生成；正文按需展开，不整包灌入。");
+        },
         Some(n) => {
-            let p = format!("skills/references/{}.md", n);
-            if !exists(&p) {
-                eprintln!("未知 skill {}；可用: {}", n, list_dir("skills/references", ".md").iter()
-                    .map(|s| s.trim_end_matches(".md")).collect::<Vec<_>>().join(" / "));
-                std::process::exit(2);
+            let hit = t.entries.iter().find(|e| e.role == "reference" && stem(&e.path) == n);
+            match hit {
+                Some(e) => print!("{}", read(&e.path)),
+                None => {
+                    let avail: Vec<String> = t.entries.iter().filter(|e| e.role=="reference")
+                        .map(|e| stem(&e.path)).collect();
+                    eprintln!("未知 skill {}；可用: {}", n, avail.join(" / "));
+                    std::process::exit(2);
+                }
             }
-            print!("{}", read(&p));
         }
     }
 }
 
 fn status() {
-    println!("## hub status — 包完整性读数（项目无关骨架）\n");
-    let items = [
-        ("交付说明.md", "交付说明"), ("回复规范.md", "回复规范"), ("协作手册.md", "协作手册"),
-        ("skills/SKILL.md", "skill 入口"), ("skills/references/memory.md", "Memory 设计"),
-        ("skills/references/workspace.md", "工作区设计"), ("skills/references/devpages.md", "通道设计"),
-        ("checks/shapes.json", "判据声明"), ("memory/index.json", "Memory 索引"),
-        ("memory/entries.jsonl", "Memory 条目"), ("bin/cache.json", "通道索引"),
-        ("bin/shell.json", "会话形状"), ("bin/project.json", "当前项目指针"),
-        (".github/workflows/shell.yml", "值守工作流"),
-        (".github/workflows/remote-build.yml", "构建工作流"), ("src/main.rs", "管理器源码"),
-    ];
-    for (p, label) in items { println!("{:<16} {}", label, hex_yes(p)); }
-    println!("\n单二进制     {}", hex_yes("hub"));
+    println!("## hub status — 工作区形状读数\n");
+    println!("单二进制     {}", if exists("hub") { hex_yes("hub") } else { "（外部持有，工作区只有投影）".to_string() });
     println!("根目录配置   {} / repository {} / agent {}", hex_yes("hub.config.json"), repo(), agent_name());
     println!("PAT 文件     {} → {}", pat_file(), if pat_bytes().is_empty() { "❌ 缺失" } else { "✅ 在位" });
-    for d in ["skills/references","memory","checks","bin","contexts",".github/workflows"] {
-        let n = fs::read_dir(root().join(d)).map(|it| it.filter_map(|e| e.ok()).count()).unwrap_or(0);
-        println!("目录 {:<18} {} 项", d, n);
+    match active_tpl() {
+        Some(t) => {
+            println!("\n模板        {}（{}）", t.name, t.source);
+            for e in &t.entries {
+                let got = sha12(&e.path);
+                println!("  {:<12} {:<36} {}", e.role, e.path,
+                    if got == e.sha && got != "-".repeat(12) { "✅ 对齐" } else { "⚠ 不符或缺失" });
+            }
+        },
+        None => println!("\n模板        （无；hub init <模板> 后文档才落地）"),
     }
-    println!("\nskill 参考 {} 份；项目内容 0 份（项目由外部注入）",
-        list_dir("skills/references", ".md").len());
+    println!("\nMemory      {} 条（追加式，索引可全读）", mem_active(&mem_entries()).len());
+    println!("\n判据由外部检查侧复算；二进制只呈现，不立法。");
 }
 
 fn doctor() {
@@ -417,12 +751,15 @@ fn doctor() {
     println!("单二进制:   {}（hub，零依赖纯 std）", hex_yes("hub"));
     println!("持久配置:   {} / {} / agent {} / PAT {}",
         hex_yes("hub.config.json"), repo(), agent_name(), if pat_bytes().is_empty() { "❌ 缺失" } else { "✅ 在位" });
-    let mut skeleton = 0;
-    for p in ["交付说明.md","回复规范.md","协作手册.md","skills/SKILL.md",
-              "memory/index.json","checks/shapes.json",".github/workflows/shell.yml"] {
-        if exists(p) { skeleton += 1; }
+    let neutral = ["hub.config.json","memory/index.json","memory/entries.jsonl",
+                   "bin/cache.json","bin/runtime.json","bin/shell.json","checks/shapes.json"];
+    let n_ok = neutral.iter().filter(|p| exists(p)).count();
+    println!("中性骨架:   {}/{} 项在位（不含任何开发文档）", n_ok, neutral.len());
+    match active_tpl() {
+        Some(t) => println!("模板:       {} / {} 份文档（角色：{}）", t.name, t.entries.len(),
+            "index / norm / reference / context"),
+        None => println!("模板:       （无）"),
     }
-    println!("骨架:       {}/7 项在位", skeleton);
     println!("Memory:     {} 条 / 状态枚举 {}", mem_active(&mem_entries()).len(), json_str(&mem_idx(), "status_enum"));
     print!("同步后端: ");
     match api("GET", "branches?per_page=100", None) {
@@ -451,7 +788,7 @@ fn doctor() {
             None => println!("值守:       ⚠ 无心跳形状（会话未启动或已空闲退出）"),
         }
     }
-    println!("\n项目内容不在包内；开发时由 hub clone / hub send / hub rrun 注入远端。");
+    println!("\n开发文档由模板投影；项目由 hub clone / hub send / hub rrun 注入远端。");
 }
 
 fn branches() -> Vec<String> {
@@ -510,7 +847,7 @@ fn sync(branch_name: &str) {
     let name = agent_name();
     let target = if branch_name.is_empty() { format!("agent/{}", name) } else { branch_name.to_string() };
     let shape = format!("{{\n  \"schema\": \"hub-agent-shape/1\",\n  \"name\": \"{}\",\n  \"shape\": \"包 {} / 声明面 {} / 项目指针 {}\",\n  \"repository\": \"{}\",\n  \"reads\": \"status,doctor,skill,project\",\n  \"branch\": \"{}\"\n}}\n",
-        name, sha12("交付说明.md"), sha12("checks/shapes.json"), sha12("bin/project.json"), repo(), target);
+        name, sha12("template.json"), sha12("checks/shapes.json"), sha12("bin/project.json"), repo(), target);
     let content = b64_encode(shape.as_bytes());
     let path = format!("agents/{}.json", name);
     // 同路径已存在需带 sha 才能更新
@@ -607,6 +944,21 @@ fn build_readout() {
     println!("target_size      {}", json_scalar(&s, "target_size"));
     println!("bin_sha12        {}", json_scalar(&s, "bin_sha12"));
     println!("\n判据: 同 key 连跑两次，第二次 cache_hit=true 且 compile_seconds 显著下降、bin_sha12 不变。");
+}
+
+/// JSON 字符串反转义（模板片段回写文档时用）。
+fn unesc(s: &str) -> String {
+    let mut o = String::new(); let mut it = s.chars();
+    while let Some(c) = it.next() {
+        if c == '\\' {
+            match it.next() {
+                Some('n') => o.push('\n'), Some('r') => o.push('\r'), Some('t') => o.push('\t'),
+                Some('"') => o.push('"'), Some('\\') => o.push('\\'),
+                Some(x) => { o.push('\\'); o.push(x); }, None => o.push('\\'),
+            }
+        } else { o.push(c); }
+    }
+    o
 }
 
 /// JSON 字符串转义（命令形状里的 cmd / cwd 用）。
@@ -1124,8 +1476,9 @@ fn brief_inject(count: u64, topic: &str) {
     let idx = mem_idx();
     let n: usize = json_scalar(&idx, "brief_top_n").parse().unwrap_or(3);
     println!("## hub brief（第 {} 次命令，自动插入）\n", count);
-    println!("规则锚点    顶层 交付说明.md / 回复规范.md / 协作手册.md（按需 hub skill 展开，不全文）");
-    println!("环境        干活在易失高速层；交付去 /data/workspace；存档靠 zip + 每会话重建");
+    let norms = role_paths("norm"); let idxs = role_paths("index");
+    println!("规则锚点    {}", if norms.is_empty() && idxs.is_empty() { "（无模板）".into() }
+        else { [norms, idxs].concat().join(" / ") });
     println!("命令面      lrun 本地 / rrun 远端，不做自动分发；判据由检查侧复算");
     println!("active      {}", if topic.is_empty() { "（未设）" } else { topic });
     println!("\nMemory Top-{}（最新 / 未关闭 / 待确定优先）", n);
@@ -1246,9 +1599,14 @@ fn project_clone(url: &str, dir: &str) {
 
 fn usage() {
     println!("hub — 单二进制 · 项目无关的自包含工具包\n\
-核心: 包内只有工具与项目无关骨架；项目由 hub clone / hub send / hub rrun 注入远端开发。\n\
+核心: 二进制只认角色，不认文档名；开发规范由 init 模板投影；项目由 hub clone / hub send / hub rrun 注入远端开发。\n\
 用法:\n\
   开场与形状\n\
+    hub init <模板> [目录] [--force]   生成中性骨架 + 投影模板文档\n\
+    hub adopt <模板> [目录] 只补缺，不覆盖已有内容\n\
+    hub template [list|show|from]      模板：远端分支 / 裁剪生成\n\
+    hub extract <项目> <关注面.json>    按关注面从项目抽片段\n\
+    hub apply <源模板> <focus.json> <新名> [--push]  生成新模板，源不动\n\
     hub brief                 会话开场最小上下文\n\
     hub config [show|set]     根目录持久配置（repository / agent / PAT 路径）\n\
     hub project               当前项目指针（覆盖式）\n\
@@ -1288,6 +1646,16 @@ fn main() {
     let a: Vec<String> = env::args().skip(1).collect();
     match a.first().map(|s| s.as_str()) {
         Some("brief") | None => brief(),
+        Some("init") => init_impl(a.get(1).map(|s| s.as_str()).unwrap_or(""),
+            a.get(2).map(|s| s.as_str()).unwrap_or(""), a.iter().any(|x| x == "--force"), false),
+        Some("adopt") => init_impl(a.get(1).map(|s| s.as_str()).unwrap_or(""),
+            a.get(2).map(|s| s.as_str()).unwrap_or(""), a.iter().any(|x| x == "--force"), true),
+        Some("template") => template_cmd(&a[1..]),
+        Some("extract") => extract_cmd(a.get(1).map(|s| s.as_str()).unwrap_or(""),
+            a.get(2).map(|s| s.as_str()).unwrap_or("")),
+        Some("apply") => apply_cmd(a.get(1).map(|s| s.as_str()).unwrap_or(""),
+            a.get(2).map(|s| s.as_str()).unwrap_or(""),
+            a.get(3).map(|s| s.as_str()).unwrap_or(""), a.iter().any(|x| x == "--push")),
         Some("config") => config_cmd(&a[1..]),
         Some("project") => project_show(),
         Some("clone") => project_clone(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or("")),
