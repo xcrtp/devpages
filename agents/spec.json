@@ -1,0 +1,7 @@
+{
+  "schema": "hub-agent-shape/1",
+  "name": "spec",
+  "shape": "包 f8457eba5a87 / spec 6514a4abdbd4 / zela上下文 84695c6e97c1",
+  "reads": "status,doctor,skill,context",
+  "branch": "agent/spec"
+}
