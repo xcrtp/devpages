@@ -82,3 +82,29 @@ hub build-readout           # 读 cache_hit / compile_seconds / bin_sha12
 **判据**：同 key 连跑两次 `cache_hit=true` 且 `compile_seconds` 显著下降、`bin_sha12` 不变；改源码时精确命中失效但 `compile_seconds` 仍远小于冷编译。读数由 workflow 覆盖式写到 `build-readout.json`，hub 经 `contents/raw` 读回，不读 run 日志（日志下载会落到白名单外域）。
 
 时钟口径：`compile_seconds` 只覆盖 `cargo build`，apt 与 `rustup target add` 移出计时，读数才反映纯编译增量。
+
+## 值守会话（高频短命令）
+
+值守不是取代沙箱，是把「需要远端编译环境」的项目相关命令收拢到一处。
+
+| 层 | 场所 | 读数 |
+|---|---|---|
+| 项目无关 / 纯本地文件 | 沙箱 | 3–5 ms |
+| 需最新二进制、源码、target、工具链 | 值守 runner | 2.8–3.2 s 往返 |
+| 一次性大编译 | `remote-build` dispatch | 冷 321s / 命中 56s |
+
+runner 上二进制、源码、`target/`、musl 工具链常驻，命令回执只有几 KB；不再把 45 MiB 二进制拉回沙箱，也不必担心沙箱缺工具链或 glibc 版本。
+
+```
+hub shell [名]              # 建 shell/<名> 分支 + 触发 shell.yml
+hub run <命令> [cwd]        # 提交 cmd.json，等 out.json 回执
+hub shell-drop [名]         # 用完即弃
+```
+
+**轮询粒度**：runner 侧 300 ms、hub 侧 200 ms。runner 用 `If-None-Match` / ETag 条件请求，304 不计入 REST 配额，因此细粒度轮询不消耗 5000/h 额度；实测值守两分钟加七条命令仅用 27 次配额。命令变化才 200，触发执行并覆盖式写回 `out.json`，每次命令重置空闲计时（默认 20 分钟）。
+
+**形状**：`cmd.json` 是结构化声明（nonce、cmd、cwd、env、timeout），`out.json` 是读数（nonce、exit_code、stdout、stderr、elapsed_ms、bin_sha12）。nonce 去重保证同一命令不重复执行，也防止读到上一次回执。会话分支独立、强推可弃，与主分支零静态引用。
+
+**成本**：启动一次约 105 秒（编译准备，可命中 target 缓存），之后只付空闲 runner 时长。相比每次 dispatch 固定 12–15 秒开销，超过约 8 条命令即回本；且免去每轮 45 MiB 传输。
+
+**边界**：不是交互 TTY，无流式输出、无 Ctrl-C；命令超时默认 60 秒，长编译仍走 `remote-build`。空闲 20 分钟自退，`shell-drop` 显式回收分支；主分支 workflow 更新对已启动 run 不生效。判定读数在 `out.json`，不由值守进程自己裁定。

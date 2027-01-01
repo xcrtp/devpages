@@ -529,12 +529,12 @@ fn shell_run(cmd: &str, cwd: &str) {
     // 轮询 out.json 直到 nonce 匹配；ETag 条件请求也可，但短命令往返次数有限。
     let path = format!("contents/out.json?ref={}", br);
     let mut readout: Option<String> = None;
-    for _ in 0..120 {
+    for _ in 0..300 {
         if let Some(b) = api_raw(&path) {
             let t = String::from_utf8_lossy(&b).into_owned();
             if json_str(&t, "nonce") == nonce { readout = Some(t); break; }
         }
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        std::thread::sleep(std::time::Duration::from_millis(200));
     }
     let Some(t) = readout else { println!("❌ 值守未在 60s 内回执（会话未启动或已空闲退出）"); return; };
     println!("## hub run — {}（{}）\n", cmd, br);
