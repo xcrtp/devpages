@@ -1,7 +1,7 @@
-//! hub — 自包含包管理器（零依赖，纯 std）。
+//! loom — 自包含包管理器（零依赖，纯 std）。
 //!
-//! 一路二进制，一条命令恢复上下文：会话开始时 `hub brief`，
-//! 需要细节再 `hub skill <名>` / `hub context <项目>`。
+//! 一路二进制，一条命令恢复上下文：会话开始时 `loom brief`，
+//! 需要细节再 `loom skill <名>` / `loom context <项目>`。
 //! devpages 只作同步、agent 发现、远程编译与缓存的传输后端。
 
 use std::env;
@@ -16,8 +16,14 @@ macro_rules! println {
     ($($arg:tt)*) => {{ let _ = writeln!(std::io::stdout(), $($arg)*); }};
 }
 
+/// 环境覆盖：LOOM_* 优先，旧 HUB_* 仍兼容（已发布通道不因改名断掉）。
+fn envv(k: &str) -> Option<String> {
+    let pick = |n: String| env::var(n).ok().filter(|v| !v.is_empty());
+    pick(format!("LOOM_{}", k)).or_else(|| pick(format!("HUB_{}", k)))
+}
+
 fn root() -> PathBuf {
-    if let Ok(r) = env::var("HUB_ROOT") { return PathBuf::from(r); }
+    if let Some(r) = envv("ROOT") { return PathBuf::from(r); }
     env::current_exe().ok().and_then(|p| p.parent().map(|x| x.to_path_buf()))
         .unwrap_or_else(|| PathBuf::from("."))
 }
@@ -124,45 +130,45 @@ fn b64_decode(s: &str) -> Vec<u8> {
 }
 
 // ── API 通道 ────────────────────────────────────────────────────────
-// ── 持久配置：打包根目录 hub.config.json ────────────────────────────
+// ── 持久配置：打包根目录 loom.config.json ────────────────────────────
 // repository / agent / PAT 文件路径钉在此处；PAT 实体随本地包，不进远程仓。
 
-fn cfg_path() -> PathBuf { root().join("hub.config.json") }
-fn cfg() -> String { read("hub.config.json") }
+fn cfg_path() -> PathBuf { root().join("loom.config.json") }
+fn cfg() -> String { read("loom.config.json") }
 fn cfg_str(k: &str) -> String { json_str(&cfg(), k) }
 
 /// 仓库身份：env > 根目录配置 > 内置默认。
 fn repo() -> String {
-    if let Ok(v) = env::var("HUB_REPO") { if !v.is_empty() { return v; } }
+    if let Some(v) = envv("REPO") { return v; }
     let r = cfg_str("repository");
     if !r.is_empty() { r } else { "xcrtp/devpages".into() }
 }
 
 /// Agent 名字：env > 根目录配置 > 内置默认。
 fn agent_name() -> String {
-    if let Ok(v) = env::var("HUB_AGENT") { if !v.is_empty() { return v; } }
+    if let Some(v) = envv("AGENT") { return v; }
     let a = cfg_str("agent");
-    if !a.is_empty() { a } else { "hub".into() }
+    if !a.is_empty() { a } else { "loom".into() }
 }
 
 /// PAT 文件路径（相对包根）：env > 根目录配置 > 内置默认。
 /// 路径是形状，不是秘密；PAT 实体只随本地包。
 fn pat_file() -> String {
-    if let Ok(v) = env::var("HUB_PAT_FILE") { if !v.is_empty() { return v; } }
+    if let Some(v) = envv("PAT_FILE") { return v; }
     let p = cfg_str("pat_file");
-    if !p.is_empty() { p } else { ".hub_token".into() }
+    if !p.is_empty() { p } else { ".loom_token".into() }
 }
 fn pat_path() -> PathBuf { root().join(pat_file()) }
 fn pat_bytes() -> Vec<u8> { fs::read(pat_path()).unwrap_or_default() }
 fn pat_source() -> &'static str {
-    if env::var("HUB_TOKEN").map(|v| !v.is_empty()).unwrap_or(false) { "env HUB_TOKEN" }
+    if envv("TOKEN").is_some() { "env LOOM_TOKEN" }
     else if !pat_bytes().is_empty() { "随包 PAT 文件" }
     else { "无凭证" }
 }
 
 /// 凭证：env > 配置指向的 PAT 文件。明文不进任何读数。
 fn token() -> String {
-    if let Ok(v) = env::var("HUB_TOKEN") { if !v.is_empty() { return v; } }
+    if let Some(v) = envv("TOKEN") { return v; }
     let b = pat_bytes();
     if b.is_empty() { return String::new(); }
     String::from_utf8_lossy(&b).trim().to_string()
@@ -175,7 +181,7 @@ fn cfg_write(repository: &str, agent: &str, pf: &str) {
     };
     let ov = {
         let n = cfg_str("env_override");
-        if n.is_empty() { "HUB_REPO / HUB_AGENT / HUB_PAT_FILE / HUB_TOKEN 优先于本文件".to_string() } else { n }
+        if n.is_empty() { "LOOM_REPO / LOOM_AGENT / LOOM_PAT_FILE / LOOM_TOKEN 优先于本文件".to_string() } else { n }
     };
     let txt = format!("{{\n  \"schema\": \"hub-config/1\",\n  \"repository\": \"{}\",\n  \"agent\": \"{}\",\n  \"pat_file\": \"{}\",\n  \"note\": \"{}\",\n  \"env_override\": \"{}\"\n}}\n",
         esc(repository), esc(agent), esc(pf), esc(&note), esc(&ov));
@@ -189,7 +195,7 @@ fn config_cmd(args: &[String]) {
     let sub = args.first().map(|s| s.as_str()).unwrap_or("");
     match sub {
         "" | "show" => {
-            println!("## hub config — 根目录持久配置\n");
+            println!("## loom config — 根目录持久配置\n");
             println!("文件        {}", cfg_path().display());
             println!("schema      {}", cfg_str("schema"));
             println!("repository  {}（生效: {}）", cfg_str("repository"), repo());
@@ -203,7 +209,7 @@ fn config_cmd(args: &[String]) {
             let key = args.get(1).map(|s| s.as_str()).unwrap_or("");
             let val = args.get(2).cloned().unwrap_or_default();
             if !matches!(key, "repository" | "agent" | "pat_file") || val.is_empty() {
-                println!("用法: hub config set <repository|agent|pat_file> <值>"); return;
+                println!("用法: loom config set <repository|agent|pat_file> <值>"); return;
             }
             let mut r = cfg_str("repository");
             let mut a = cfg_str("agent");
@@ -212,7 +218,7 @@ fn config_cmd(args: &[String]) {
             cfg_write(&r, &a, &pf);
             println!("repository={}  agent={}  pat_file={}", r, a, pf);
         },
-        _ => println!("用法: hub config [show|set <repository|agent|pat_file> <值>]"),
+        _ => println!("用法: loom config [show|set <repository|agent|pat_file> <值>]"),
     }
 }
 
@@ -428,15 +434,15 @@ fn write_at(base: &Path, rel: &str, data: &[u8]) -> bool {
 /// 中性骨架：纯形状，不含任何开发环境或开发要求的内容。
 fn skeleton(repo_v: &str, agent_v: &str) -> Vec<(&'static str, String)> {
     vec![
-        ("hub.config.json", format!("{{\n  \"schema\": \"hub-config/1\",\n  \"repository\": \"{}\",\n  \"agent\": \"{}\",\n  \"pat_file\": \".hub_token\",\n  \"note\": \"仓库、Agent 与 PAT 路径；PAT 实体不进远程\",\n  \"env_override\": \"HUB_REPO / HUB_AGENT / HUB_PAT_FILE / HUB_TOKEN 优先于本文件\"\n}}\n", esc(repo_v), esc(agent_v))),
+        ("loom.config.json", format!("{{\n  \"schema\": \"hub-config/1\",\n  \"repository\": \"{}\",\n  \"agent\": \"{}\",\n  \"pat_file\": \".loom_token\",\n  \"note\": \"仓库、Agent 与 PAT 路径；PAT 实体不进远程\",\n  \"env_override\": \"LOOM_REPO / LOOM_AGENT / LOOM_PAT_FILE / LOOM_TOKEN 优先于本文件\"\n}}\n", esc(repo_v), esc(agent_v))),
         ("memory/index.json", "{\n  \"schema\": \"hub-mem-index/1\",\n  \"status_enum\": \"open, pending, tbd, closed\",\n  \"brief_top_n\": 3,\n  \"brief_every\": 5,\n  \"weights\": \"status + topic + LRU + recency\"\n}\n".into()),
         ("memory/entries.jsonl", String::new()),
         ("bin/cache.json", "{\n  \"schema\": \"hub-cache/2\",\n  \"artifact\": \"\",\n  \"cache_key\": \"\",\n  \"status\": \"idle\",\n  \"note\": \"仓库与 Agent 从根目录配置读取；编译在远端 runner，产物按需回传。\"\n}\n".into()),
         ("bin/project.json", String::new()),
         ("bin/runtime.json", "{\n  \"schema\": \"hub-runtime/1\",\n  \"count\": 0,\n  \"topic\": \"\",\n  \"access\": \"\"\n}\n".into()),
         ("bin/shell.json", "{\n  \"schema\": \"hub-shell/1\",\n  \"session\": \"dev\",\n  \"branch\": \"shell/dev\",\n  \"poll_ms\": 300,\n  \"note\": \"命令经 cmd.json/out.json 往返；__put 特殊命令回传文件。\"\n}\n".into()),
-        ("checks/shapes.json", "{\n  \"schema\": \"hub-shapes/1\",\n  \"note\": \"由第三方检查侧复算，二进制只呈现。\",\n  \"hub.config.json\": \"repository / agent / pat_file\",\n  \"template.json\": \"schema, name, source, files(path, role, sha)\"\n}\n".into()),
-        (".gitignore", "src/target/\n.hub_token\n".into()),
+        ("checks/shapes.json", "{\n  \"schema\": \"hub-shapes/1\",\n  \"note\": \"由第三方检查侧复算，二进制只呈现。\",\n  \"loom.config.json\": \"repository / agent / pat_file\",\n  \"template.json\": \"schema, name, source, files(path, role, sha)\"\n}\n".into()),
+        (".gitignore", "src/target/\n.loom_token\n".into()),
     ]
 }
 
@@ -522,7 +528,7 @@ fn init_impl(tpl_name: &str, dir: &str, force: bool, adopt: bool) {
     if !base.join("template.json").exists() || force {
         write_at(&base, "template.json", mf.as_bytes());
     }
-    println!("## hub {} — 模板 {}\n", if adopt { "adopt" } else { "init" }, t.name);
+    println!("## loom {} — 模板 {}\n", if adopt { "adopt" } else { "init" }, t.name);
     println!("目标        {}", base.display());
     println!("来源        {}", t.source);
     println!("角色        index {} / norm {} / reference {} / context {}",
@@ -537,7 +543,7 @@ fn init_impl(tpl_name: &str, dir: &str, force: bool, adopt: bool) {
 /// template from <项目目录> <输出名> <路径[:角色],...>：白名单式裁剪，不自动蒸馏。
 fn template_from(proj: &str, name: &str, spec: &str, push: bool) {
     if proj.is_empty() || name.is_empty() || spec.is_empty() {
-        println!("用法: hub template from <项目目录> <输出名> <路径[:角色],...> [--push]"); return;
+        println!("用法: loom template from <项目目录> <输出名> <路径[:角色],...> [--push]"); return;
     }
     let base = Path::new(proj);
     let mut files: Vec<(String, String, Vec<u8>)> = vec![];
@@ -574,7 +580,7 @@ fn fragment(text: &str, anchor: &str) -> Option<String> {
     Some(rest[..end].to_string())
 }
 fn extract_cmd(proj: &str, focus: &str) {
-    if proj.is_empty() || focus.is_empty() { println!("用法: hub extract <项目目录> <关注面.json>"); return; }
+    if proj.is_empty() || focus.is_empty() { println!("用法: loom extract <项目目录> <关注面.json>"); return; }
     let fs_txt = fs::read_to_string(focus).unwrap_or_default();
     if fs_txt.is_empty() { println!("❌ 关注面文件读不到"); return; }
     let mut out = String::from("{\n  \"schema\": \"hub-focus-fragments/1\",\n  \"items\": [\n");
@@ -636,7 +642,7 @@ fn template_cmd(a: &[String]) {
     let sub = a.first().map(|s| s.as_str()).unwrap_or("");
     match sub {
         "list" => {
-            println!("## hub template list — 远端模板分支\n");
+            println!("## loom template list — 远端模板分支\n");
             if token().is_empty() { println!("⚠ 缺凭证"); return; }
             let bs = branches();
             let ts: Vec<&String> = bs.iter().filter(|b| b.starts_with("template/")).collect();
@@ -657,23 +663,23 @@ fn template_cmd(a: &[String]) {
             a.get(2).map(|s| s.as_str()).unwrap_or(""),
             a.get(3).map(|s| s.as_str()).unwrap_or(""),
             a.iter().any(|x| x == "--push")),
-        _ => println!("用法: hub template [list|show <名>|from <项目目录> <输出名> <路径[:角色],...> [--push]]"),
+        _ => println!("用法: loom template [list|show <名>|from <项目目录> <输出名> <路径[:角色],...> [--push]]"),
     }
 }
 
 // ── 原有命令 ────────────────────────────────────────────────────────
 fn brief() {
-    println!("## hub brief — 跨会话最小上下文");
+    println!("## loom brief — 跨会话最小上下文");
     println!("根: {}", root().display());
     println!();
     match role_paths("index").first() {
         Some(p) => { for line in read(p).lines().take(14) { println!("{}", line); } },
-        None => println!("（无模板；hub init <模板> 后文档才落地）"),
+        None => println!("（无模板；loom init <模板> 后文档才落地）"),
     }
     println!();
     let pj = read("bin/project.json");
     let pname = json_str(&pj, "name");
-    println!("当前项目: {}", if pname.is_empty() { "（外部注入：hub clone / hub send / hub rrun）" } else { pname.as_str() });
+    println!("当前项目: {}", if pname.is_empty() { "（外部注入：loom clone / loom send / loom rrun）" } else { pname.as_str() });
     let refs: Vec<String> = role_paths("reference").iter().map(|p| stem(p)).collect();
     println!("渐进披露: {}", if refs.is_empty() { "（无模板）".into() } else { refs.join(" / ") });
     if let Some(t) = active_tpl() { println!("模板:       {}（{} 份文档）", t.name, t.entries.len()); }
@@ -682,7 +688,7 @@ fn brief() {
     println!("Agent:       {} / PAT 文件 {}（{}）", agent_name(), pat_file(),
         if pat_bytes().is_empty() { "❌ 缺失" } else { "✅ 在位" });
     println!();
-    println!("下一条: hub config | hub init | hub template list | hub skill <名> | hub doctor");
+    println!("下一条: loom config | loom init | loom template list | loom skill <名> | loom doctor");
 }
 
 fn context(proj: &str) {
@@ -690,7 +696,7 @@ fn context(proj: &str) {
     if !exists(&p) {
         let avail = list_dir("contexts", ".md");
         if avail.is_empty() {
-            eprintln!("本包不含任何项目内容。外部注入: hub clone <url> / hub send <文件>；口吻陈述放 contexts/<名>.md 后再 hub context <名>");
+            eprintln!("本包不含任何项目内容。外部注入: loom clone <url> / loom send <文件>；口吻陈述放 contexts/<名>.md 后再 loom context <名>");
         } else {
             eprintln!("未知项目 {}；可用: {}", proj, avail.iter()
                 .map(|s| s.trim_end_matches(".md").to_string()).collect::<Vec<_>>().join(" / "));
@@ -703,7 +709,7 @@ fn context(proj: &str) {
 fn skill(name: Option<&str>) {
     let t = match active_tpl() {
         Some(t) => t,
-        None => { println!("无模板；先 hub init <模板>，文档级内容才落地"); return; }
+        None => { println!("无模板；先 loom init <模板>，文档级内容才落地"); return; }
     };
     match name {
         None => {
@@ -727,9 +733,9 @@ fn skill(name: Option<&str>) {
 }
 
 fn status() {
-    println!("## hub status — 工作区形状读数\n");
-    println!("单二进制     {}", if exists("hub") { hex_yes("hub") } else { "（外部持有，工作区只有投影）".to_string() });
-    println!("根目录配置   {} / repository {} / agent {}", hex_yes("hub.config.json"), repo(), agent_name());
+    println!("## loom status — 工作区形状读数\n");
+    println!("单二进制     {}", if exists("loom") { hex_yes("loom") } else { "（外部持有，工作区只有投影）".to_string() });
+    println!("根目录配置   {} / repository {} / agent {}", hex_yes("loom.config.json"), repo(), agent_name());
     println!("PAT 文件     {} → {}", pat_file(), if pat_bytes().is_empty() { "❌ 缺失" } else { "✅ 在位" });
     match active_tpl() {
         Some(t) => {
@@ -740,18 +746,18 @@ fn status() {
                     if got == e.sha && got != "-".repeat(12) { "✅ 对齐" } else { "⚠ 不符或缺失" });
             }
         },
-        None => println!("\n模板        （无；hub init <模板> 后文档才落地）"),
+        None => println!("\n模板        （无；loom init <模板> 后文档才落地）"),
     }
     println!("\nMemory      {} 条（追加式，索引可全读）", mem_active(&mem_entries()).len());
     println!("\n判据由外部检查侧复算；二进制只呈现，不立法。");
 }
 
 fn doctor() {
-    println!("## hub doctor — 单二进制与通道复核\n");
-    println!("单二进制:   {}（hub，零依赖纯 std）", hex_yes("hub"));
+    println!("## loom doctor — 单二进制与通道复核\n");
+    println!("单二进制:   {}（loom，零依赖纯 std）", hex_yes("loom"));
     println!("持久配置:   {} / {} / agent {} / PAT {}",
-        hex_yes("hub.config.json"), repo(), agent_name(), if pat_bytes().is_empty() { "❌ 缺失" } else { "✅ 在位" });
-    let neutral = ["hub.config.json","memory/index.json","memory/entries.jsonl",
+        hex_yes("loom.config.json"), repo(), agent_name(), if pat_bytes().is_empty() { "❌ 缺失" } else { "✅ 在位" });
+    let neutral = ["loom.config.json","memory/index.json","memory/entries.jsonl",
                    "bin/cache.json","bin/runtime.json","bin/shell.json","checks/shapes.json"];
     let n_ok = neutral.iter().filter(|p| exists(p)).count();
     println!("中性骨架:   {}/{} 项在位（不含任何开发文档）", n_ok, neutral.len());
@@ -788,7 +794,7 @@ fn doctor() {
             None => println!("值守:       ⚠ 无心跳形状（会话未启动或已空闲退出）"),
         }
     }
-    println!("\n开发文档由模板投影；项目由 hub clone / hub send / hub rrun 注入远端。");
+    println!("\n开发文档由模板投影；项目由 loom clone / loom send / loom rrun 注入远端。");
 }
 
 fn branches() -> Vec<String> {
@@ -798,8 +804,8 @@ fn branches() -> Vec<String> {
 
 /// 只读发现：列出 agent/* 分支上的形状声明，不读经历、不当裁判。
 fn peers() {
-    println!("## hub peers — 同包内 Agent 形状（只读发现）\n");
-    if token().is_empty() { println!("⚠ 缺 HUB_TOKEN（或 .hub_token）；未连同步后端"); return; }
+    println!("## loom peers — 同包内 Agent 形状（只读发现）\n");
+    if token().is_empty() { println!("⚠ 缺 LOOM_TOKEN（或 .loom_token）；未连同步后端"); return; }
     let bs = branches();
     if bs.is_empty() { println!("⚠ 未取到分支清单"); return; }
     let agents: Vec<&String> = bs.iter().filter(|b| b.starts_with("agent/")).collect();
@@ -826,7 +832,7 @@ fn peers() {
 
 /// 建立隔离远程分支（从 main 的 HEAD 拉一条 ref）。
 fn branch(name: &str) {
-    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
     let full = if name.starts_with("agent/") || name.starts_with("work/") { name.to_string() }
                else { format!("agent/{}", name) };
     let head = api("GET", "git/ref/heads/main", None).unwrap_or_default();
@@ -843,7 +849,7 @@ fn branch(name: &str) {
 /// 提交仓库内容做交流：写一份当前形状声明到目标分支。
 /// 内容即消息，不写叙述、不写状态词、不回填裁决。
 fn sync(branch_name: &str) {
-    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
     let name = agent_name();
     let target = if branch_name.is_empty() { format!("agent/{}", name) } else { branch_name.to_string() };
     let shape = format!("{{\n  \"schema\": \"hub-agent-shape/1\",\n  \"name\": \"{}\",\n  \"shape\": \"包 {} / 声明面 {} / 项目指针 {}\",\n  \"repository\": \"{}\",\n  \"reads\": \"status,doctor,skill,project\",\n  \"branch\": \"{}\"\n}}\n",
@@ -862,14 +868,14 @@ fn sync(branch_name: &str) {
         Some(s) => println!("远端返回: {}", s.trim()),
         None => println!("❌ 提交失败（分支不存在或缺权限）"),
     }
-    println!("判据: 另起一处跑 hub peers 应能读到 name={} 与同一 shape 串。", name);
+    println!("判据: 另起一处跑 loom peers 应能读到 name={} 与同一 shape 串。", name);
 }
 
 // ── 远程编译与缓存（devpages 为唯一后端）────────────────────────────
 fn remote_build(project: &str, patch: &str) {
     let tk = token();
     let project = if project.is_empty() { json_str(&read("bin/project.json"), "name") } else { project.to_string() };
-    if project.is_empty() { println!("❌ 需要项目名：hub remote-build <项目> [patch]（或先 hub clone 设当前项目）"); return; }
+    if project.is_empty() { println!("❌ 需要项目名：loom remote-build <项目> [patch]（或先 loom clone 设当前项目）"); return; }
     let project = project.as_str();
     let inputs = if patch.is_empty() { format!("{{\"project\":\"{}\"}}", project) }
                  else { format!("{{\"project\":\"{}\",\"patch\":\"{}\"}}", project, patch) };
@@ -880,7 +886,7 @@ fn remote_build(project: &str, patch: &str) {
         return;
     }
     match api("POST", "actions/workflows/remote-build.yml/dispatches", Some(&body)) {
-        Some(s) if s.trim().is_empty() => println!("✅ 已触发远程编译（204）；用 hub cache-get <文件> 或 hub get 取回"),
+        Some(s) if s.trim().is_empty() => println!("✅ 已触发远程编译（204）；用 loom cache-get <文件> 或 loom get 取回"),
         Some(s) => println!("远端返回: {}", s.trim()),
         None => println!("❌ 触发失败"),
     }
@@ -889,7 +895,7 @@ fn remote_build(project: &str, patch: &str) {
 /// 把本地 patch 提交到同步后端的 patches/ 下。
 /// 内容即形状：patch 文本 + index.json 里的 base_sha，不写沿革与状态词。
 fn patch_submit(path: &str) {
-    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
     let bytes = match fs::read(path) { Ok(b) => b, Err(_) => { eprintln!("读不到本地 patch: {}", path); return; } };
     let name = Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned();
     let remote = format!("patches/{}", name);
@@ -903,19 +909,19 @@ fn patch_submit(path: &str) {
         Some(s) => println!("远端返回: {}", s.trim()),
         None => println!("❌ 提交失败"),
     }
-    println!("下一步: 核 patches/index.json 的 base_sha，再 hub remote-build <项目> {}", name);
+    println!("下一步: 核 patches/index.json 的 base_sha，再 loom remote-build <项目> {}", name);
 }
 
 /// 取回归位：不再单独跑 dispatch + 独立分支，统一由值守 put 通道回传。
 fn cache_get(name: &str) {
     let n = if name.is_empty() { json_str(&read("bin/cache.json"), "artifact") } else { name.to_string() };
-    if n.is_empty() { println!("用法: hub cache-get <远端文件>（或 bin/cache.json 里给 artifact）"); return; }
+    if n.is_empty() { println!("用法: loom cache-get <远端文件>（或 bin/cache.json 里给 artifact）"); return; }
     shell_get(&n, "");
 }
 
 /// 用完即弃：删掉独立缓存分支的 ref，不留历史、不回填。
 fn cache_drop() {
-    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
     let cfg = read("bin/cache.json");
     let branch = { let b = json_str(&cfg, "cache_branch"); if b.is_empty() { format!("cache/{}", session()) } else { b } };
     // DELETE git/refs/heads/<分支>，分支名里的 / 直接带在路径中即可。
@@ -928,13 +934,13 @@ fn cache_drop() {
 
 /// 读取远端编译读数（覆盖式形状，经 api.github.com raw）。
 fn build_readout() {
-    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
     let Some(bytes) = api_raw("contents/build-readout.json?ref=main") else {
-        println!("❌ 后端还没有读数；先 hub remote-build <项目>"); return;
+        println!("❌ 后端还没有读数；先 loom remote-build <项目>"); return;
     };
     let s = String::from_utf8_lossy(&bytes);
     let hit = json_scalar(&s, "cache_hit");
-    println!("## hub build-readout — 编译缓存读数（{}）\n", repo());
+    println!("## loom build-readout — 编译缓存读数（{}）\n", repo());
     println!("run              {}", json_scalar(&s, "run"));
     println!("target / patch   {} / {}", json_scalar(&s, "target"), json_scalar(&s, "patch"));
     println!("cache_hit        {}", if hit == "true" { "✅ 精确命中" } else if hit.is_empty() { "—" } else { "❌ 未命中（冷编译或仅部分回退）" });
@@ -975,7 +981,7 @@ fn esc(s: &str) -> String {
 }
 
 fn session() -> String {
-    if let Ok(x) = env::var("HUB_SESSION") { return x; }
+    if let Some(x) = envv("SESSION") { return x; }
     let v = json_scalar(&read("bin/shell.json"), "session");
     if v.is_empty() { "dev".into() } else { v }
 }
@@ -986,7 +992,7 @@ fn shell_branch(s: &str) -> String { format!("shell/{}", s) }
 fn shell_open(s: &str) {
     let s = if s.is_empty() { session() } else { s.to_string() };
     let s = s.as_str();
-    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
     let br = shell_branch(s);
     let head = api("GET", "git/ref/heads/main", None).unwrap_or_default();
     let sha = json_str(&head, "sha");
@@ -1064,9 +1070,9 @@ fn shell_submit(shape: &str) -> Option<String> {
 }
 
 /// 项目相关短命令走值守 runner。
-/// `__put <文件>` 是特殊命令：让值守把该文件回传给 hub，不执行 shell。
+/// `__put <文件>` 是特殊命令：让值守把该文件回传给 loom，不执行 shell。
 fn shell_run(cmd: &str, cwd: &str) {
-    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
     if let Some(rest) = cmd.strip_prefix("__put ") {
         return shell_get(rest.trim(), "");
     }
@@ -1080,7 +1086,7 @@ fn shell_run(cmd: &str, cwd: &str) {
         nonce, esc(cmd), esc(cwd));
     let t0 = std::time::Instant::now();
     let Some(t) = shell_submit(&shape) else { println!("❌ 值守未在 180s 内回执（会话未启动或已空闲退出）"); return; };
-    println!("## hub run — {}（{}）\n", cmd, br);
+    println!("## loom run — {}（{}）\n", cmd, br);
     println!("exit_code   {}", json_scalar(&t, "exit_code"));
     println!("elapsed_ms  {}（runner 内）", json_scalar(&t, "elapsed_ms"));
     println!("往返        {} ms（含提交、轮询、写回）", t0.elapsed().as_millis());
@@ -1099,14 +1105,14 @@ fn shell_run(cmd: &str, cwd: &str) {
 
 /// 特殊命令的读数侧：从会话分支的 file 形状取回实体，形状准入后落到 bin/。
 fn shell_get(remote: &str, local: &str) {
-    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
-    if remote.is_empty() { println!("用法: hub get <远端文件> [本地名]"); return; }
+    if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
+    if remote.is_empty() { println!("用法: loom get <远端文件> [本地名]"); return; }
     let br = shell_branch(&session());
     let nonce = shell_nonce(&format!("put:{}", remote));
     let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":900,\"put\":\"{}\"}}",
         nonce, esc(remote));
     let t0 = std::time::Instant::now();
-    let Some(t) = shell_submit(&shape) else { println!("❌ 值守未回执；先 hub shell 开会话"); return; };
+    let Some(t) = shell_submit(&shape) else { println!("❌ 值守未回执；先 loom shell 开会话"); return; };
     if json_scalar(&t, "exit_code") != "0" {
         println!("❌ 值守拒绝回传: {}", json_str(&t, "put_error"));
         return;
@@ -1139,7 +1145,7 @@ fn shell_get(remote: &str, local: &str) {
         else if bytes.starts_with(b"PK\x03\x04") { "zip" }
         else if bytes.starts_with(b"{") || bytes.starts_with(b"[") { "json/文本" }
         else { "字节流" };
-    println!("## hub get — {}（{}）\n", remote, br);
+    println!("## loom get — {}（{}）\n", remote, br);
     println!("通道      值守 put → {} → api.github.com contents/raw",
         if via == "branch" { format!("独立分支 {}", put_branch) } else { "会话分支 file".into() });
     println!("形状      {} / {} 字节 / sha12 {}", magic, bytes.len(), got);
@@ -1150,18 +1156,18 @@ fn shell_get(remote: &str, local: &str) {
     if via == "branch" && !put_branch.is_empty() {
         match api("DELETE", &format!("git/refs/heads/{}", put_branch), None) {
             Some(x) if x.trim().is_empty() => println!("回收      {} 已删", put_branch),
-            _ => println!("回收      {} 未删（可 hub shell-drop 兜底）", put_branch),
+            _ => println!("回收      {} 未删（可 loom shell-drop 兜底）", put_branch),
         }
     }
 }
 
 /// 存活探测：读心跳形状的新鲜度，不提交命令、不打扰值守。
 fn shell_which() {
-    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
     let cfg = read("bin/shell.json");
     let sess = session();
     let br = shell_branch(&sess);
-    println!("## hub which — {}\n", br);
+    println!("## loom which — {}\n", br);
     println!("session     {}", sess);
     println!("run_id      {}", json_str(&cfg, "run_id"));
     match api_raw(&format!("contents/heartbeat.json?ref={}", br)) {
@@ -1179,15 +1185,15 @@ fn shell_which() {
         },
         None => {
             println!("值守        ⚠ 无心跳形状（会话未启动或已空闲退出）");
-            println!("下一步      hub shell {}", sess);
+            println!("下一步      loom shell {}", sess);
         }
     }
 }
 
 /// 反向通道：本地文件 → 值守 runner。与 __put 对称。
 fn shell_send(local: &str, remote: &str) {
-    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
-    if local.is_empty() { println!("用法: hub send <本地文件> [远端路径]"); return; }
+    if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
+    if local.is_empty() { println!("用法: loom send <本地文件> [远端路径]"); return; }
     let bytes = match fs::read(root().join(local)) {
         Ok(b) => b,
         Err(_) => match fs::read(local) { Ok(b) => b, Err(_) => { println!("❌ 读不到本地文件 {}", local); return; } }
@@ -1204,8 +1210,8 @@ fn shell_send(local: &str, remote: &str) {
     let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":900,\"upload\":{{\"path\":\"{}\",\"content\":\"{}\"}}}}",
         nonce, esc(&dest), b64_encode(&bytes));
     let t0 = std::time::Instant::now();
-    let Some(t) = shell_submit(&shape) else { println!("❌ 值守未回执；先 hub shell 开会话"); return; };
-    println!("## hub send — {} → {}\n", local, dest);
+    let Some(t) = shell_submit(&shape) else { println!("❌ 值守未回执；先 loom shell 开会话"); return; };
+    println!("## loom send — {} → {}\n", local, dest);
     println!("exit_code     {}", json_scalar(&t, "exit_code"));
     println!("upload        {} / {} 字节", json_str(&t, "upload_path"), json_scalar(&t, "upload_size"));
     println!("sha12         本地 {} / runner {}", hex6(&bytes), json_str(&t, "upload_sha12"));
@@ -1215,7 +1221,7 @@ fn shell_send(local: &str, remote: &str) {
 
 /// 串式命令：一份 steps 数组一次提交，只付一次往返。
 fn shell_steps(path: &str) {
-    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
     let txt = match fs::read_to_string(root().join(path)) {
         Ok(x) => x,
         Err(_) => match fs::read_to_string(path) { Ok(x) => x, Err(_) => { println!("❌ 读不到步骤文件 {}", path); return; } }
@@ -1226,9 +1232,9 @@ fn shell_steps(path: &str) {
     let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":900,\"steps\":{}}}",
         nonce, trimmed);
     let t0 = std::time::Instant::now();
-    let Some(t) = shell_submit(&shape) else { println!("❌ 值守未回执；先 hub shell 开会话"); return; };
+    let Some(t) = shell_submit(&shape) else { println!("❌ 值守未回执；先 loom shell 开会话"); return; };
     let codes = json_all_scalars(&t, "exit_code");
-    println!("## hub steps — {}\n", path);
+    println!("## loom steps — {}\n", path);
     println!("exit_code   {}", json_scalar(&t, "exit_code"));
     println!("步数        {} / 各项 {:?}", codes.len().saturating_sub(1), &codes[1..]);
     println!("elapsed_ms  {}（runner 内）", json_scalar(&t, "elapsed_ms"));
@@ -1238,9 +1244,9 @@ fn shell_steps(path: &str) {
 }
 
 /// 判据外置：只呈现声明面与当前读数，不下判定。
-fn hub_check() {
+fn loom_check() {
     let decl = read("checks/shapes.json");
-    println!("## hub check — 命令形状声明（判定权在第三方检查侧）\n");
+    println!("## loom check — 命令形状声明（判定权在第三方检查侧）\n");
     if decl.is_empty() { println!("❌ 缺 checks/shapes.json"); return; }
     println!("schema      {}", json_str(&decl, "schema"));
     println!("声明面      {}", json_str(&decl, "note"));
@@ -1374,7 +1380,7 @@ fn mem_cmd(args: &[String]) {
     let now = now_epoch();
     match sub {
         "" | "index" => {
-            println!("## hub mem — 渐进披露索引（可全读）\n");
+            println!("## loom mem — 渐进披露索引（可全读）\n");
             println!("schema      {}", json_str(&idx, "schema"));
             println!("声明        {}", json_str(&idx, "note"));
             println!("状态枚举    {}", json_str(&idx, "status_enum"));
@@ -1392,7 +1398,7 @@ fn mem_cmd(args: &[String]) {
                 else { ts.push((e.topic.clone(), 1)); }
             }
             ts.sort_by(|a, b| b.1.cmp(&a.1));
-            println!("## hub mem topics — Topic 关联\n");
+            println!("## loom mem topics — Topic 关联\n");
             for (t, c) in ts { println!("  {:<24} {} 条", t, c); }
             println!("\nactive: {}", if rt.topic.is_empty() { "（未设）" } else { &rt.topic });
         },
@@ -1406,7 +1412,7 @@ fn mem_cmd(args: &[String]) {
             let status = args.get(2).cloned().unwrap_or_else(|| "open".into());
             let summary = args.get(3).cloned().unwrap_or_default();
             let body = args.get(4).cloned().unwrap_or_default();
-            if topic.is_empty() || summary.is_empty() { println!("用法: hub mem add <topic> <status> <summary> [body]"); return; }
+            if topic.is_empty() || summary.is_empty() { println!("用法: loom mem add <topic> <status> <summary> [body]"); return; }
             let enum_ok = json_str(&idx, "status_enum").split(',').any(|x| x.trim() == status);
             if !enum_ok {
                 println!("❌ 拒收：状态 {} 不在枚举内（不立法，只按封闭表准入）", status); return;
@@ -1449,10 +1455,10 @@ fn mem_cmd(args: &[String]) {
             let mut r = runtime_load();
             r.access = access_bump(&r.access, &hits.iter().map(|e| e.id.clone()).collect::<Vec<_>>());
             runtime_save(&r);
-            println!("## hub mem search — \"{}\" [topic={} status={}]\n", kw, tf, sf);
+            println!("## loom mem search — \"{}\" [topic={} status={}]\n", kw, tf, sf);
             println!("命中 {} 条（只给索引行，不展开 body）", hits.len());
             for e in &hits { println!("{}", mem_line(e, mem_weight(e, &idx, &r.topic, &r.access, now), now)); }
-            println!("\n命中即登记访问（LRU 输入）；要正文 hub mem show <id>。");
+            println!("\n命中即登记访问（LRU 输入）；要正文 loom mem show <id>。");
         },
         "show" => {
             let id = args.get(1).cloned().unwrap_or_default();
@@ -1461,13 +1467,13 @@ fn mem_cmd(args: &[String]) {
             let ok = hex6(canon.as_bytes()) == e.sha;
             let mut r = runtime_load();
             r.access = access_bump(&r.access, &[e.id.clone()]); runtime_save(&r);
-            println!("## hub mem show — {}\n", e.id);
+            println!("## loom mem show — {}\n", e.id);
             println!("topic {} · status {} · agent {} · ts {} · sha {} {}", e.topic, e.status, e.agent, e.ts, e.sha,
                 if ok { "✅ 可审计" } else { "⚠ 校验不符" });
             println!("摘要 {}", e.summary);
             if !e.body.is_empty() { println!("\n--- body（按需展开）---\n{}", e.body); }
         },
-        _ => println!("用法: hub mem [index|topics|topic <名>|add <topic> <status> <summary> [body]|close <id>|search <词> [topic] [status]|show <id>]"),
+        _ => println!("用法: loom mem [index|topics|topic <名>|add <topic> <status> <summary> [body]|close <id>|search <词> [topic] [status]|show <id>]"),
     }
 }
 
@@ -1475,7 +1481,7 @@ fn mem_cmd(args: &[String]) {
 fn brief_inject(count: u64, topic: &str) {
     let idx = mem_idx();
     let n: usize = json_scalar(&idx, "brief_top_n").parse().unwrap_or(3);
-    println!("## hub brief（第 {} 次命令，自动插入）\n", count);
+    println!("## loom brief（第 {} 次命令，自动插入）\n", count);
     let norms = role_paths("norm"); let idxs = role_paths("index");
     println!("规则锚点    {}", if norms.is_empty() && idxs.is_empty() { "（无模板）".into() }
         else { [norms, idxs].concat().join(" / ") });
@@ -1494,7 +1500,7 @@ fn counted_bump() -> (u64, String) {
     let mut r = runtime_load();
     r.count += 1;
     let idx = mem_idx();
-    let every: u64 = env::var("HUB_BRIEF_EVERY").ok().and_then(|x| x.parse().ok())
+    let every: u64 = envv("BRIEF_EVERY").and_then(|x| x.parse().ok())
         .unwrap_or_else(|| json_scalar(&idx, "brief_every").parse().unwrap_or(5));
     let ids: Vec<String> = mem_active(&mem_entries()).into_iter()
         .filter(|e| !r.topic.is_empty() && e.topic == r.topic && e.status != "closed")
@@ -1507,12 +1513,12 @@ fn counted_bump() -> (u64, String) {
 
 /// lrun：明确走本地。不做自动分发。
 fn lrun(cmd: &str, cwd: &str) {
-    if cmd.is_empty() { println!("用法: hub lrun <命令> [cwd]"); return; }
+    if cmd.is_empty() { println!("用法: loom lrun <命令> [cwd]"); return; }
     counted_bump();
     let dir = if std::path::Path::new(cwd).is_absolute() { std::path::PathBuf::from(cwd) } else { root().join(cwd) };
     let t0 = std::time::Instant::now();
     let out = Command::new("sh").arg("-c").arg(cmd).current_dir(&dir).output();
-    println!("## hub lrun — {}（本地）\n", cmd);
+    println!("## loom lrun — {}（本地）\n", cmd);
     match out {
         Ok(o) => {
             println!("exit_code   {}", o.status.code().unwrap_or(-1));
@@ -1527,7 +1533,7 @@ fn lrun(cmd: &str, cwd: &str) {
 
 /// rrun：明确走远端值守。不做自动分发。
 fn rrun(cmd: &str, cwd: &str) {
-    if cmd.is_empty() { println!("用法: hub rrun <命令> [cwd]"); return; }
+    if cmd.is_empty() { println!("用法: loom rrun <命令> [cwd]"); return; }
     counted_bump();
     shell_run(cmd, cwd);
 }
@@ -1535,7 +1541,7 @@ fn rrun(cmd: &str, cwd: &str) {
 fn shell_drop(s: &str) {
     let s = if s.is_empty() { session() } else { s.to_string() };
     let s = s.as_str();
-    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
     let br = shell_branch(s);
     let cfg = read("bin/shell.json");
     if s == session() {
@@ -1570,7 +1576,7 @@ fn pack(out: &str) {
 /// 当前项目指针：覆盖式形状，只记指向，不含项目内容。
 fn project_show() {
     let pj = read("bin/project.json");
-    println!("## hub project — 当前项目指针（覆盖式，项目内容不在包内）\n");
+    println!("## loom project — 当前项目指针（覆盖式，项目内容不在包内）\n");
     if pj.is_empty() { println!("（未设）"); }
     else {
         for k in ["schema", "name", "source", "dir", "injected_by"] {
@@ -1578,17 +1584,17 @@ fn project_show() {
         }
         println!("at             {}", json_scalar(&pj, "at"));
     }
-    println!("\n注入方式: hub clone <url> [目录] | hub send <本地文件> [远端路径] | hub rrun 'git clone <url>'");
+    println!("\n注入方式: loom clone <url> [目录] | loom send <本地文件> [远端路径] | loom rrun 'git clone <url>'");
     println!("项目内容在远端工作目录里，包内永远只有这一份指针。");
 }
 
 /// 仓库克隆开发：显式走远端值守，并把当前项目指针覆盖式写回包内。
 fn project_clone(url: &str, dir: &str) {
-    if url.is_empty() { println!("用法: hub clone <仓库 url> [目录]"); return; }
+    if url.is_empty() { println!("用法: loom clone <仓库 url> [目录]"); return; }
     let name = if dir.is_empty() {
         url.trim_end_matches('/').rsplit('/').next().unwrap_or("repo").trim_end_matches(".git").to_string()
     } else { dir.to_string() };
-    let txt = format!("{{\n  \"schema\": \"hub-project/1\",\n  \"name\": \"{}\",\n  \"source\": \"{}\",\n  \"dir\": \"{}\",\n  \"injected_by\": \"hub clone\",\n  \"at\": {}\n}}\n",
+    let txt = format!("{{\n  \"schema\": \"hub-project/1\",\n  \"name\": \"{}\",\n  \"source\": \"{}\",\n  \"dir\": \"{}\",\n  \"injected_by\": \"loom clone\",\n  \"at\": {}\n}}\n",
         esc(&name), esc(url), esc(&name), now_epoch());
     if fs::write(root().join("bin/project.json"), &txt).is_err() { println!("❌ 写不了 bin/project.json"); return; }
     println!("项目指针   → {} ({})", name, url);
@@ -1598,48 +1604,48 @@ fn project_clone(url: &str, dir: &str) {
 }
 
 fn usage() {
-    println!("hub — 单二进制 · 项目无关的自包含工具包\n\
-核心: 二进制只认角色，不认文档名；开发规范由 init 模板投影；项目由 hub clone / hub send / hub rrun 注入远端开发。\n\
+    println!("loom — 单二进制 · 项目无关的自包含工具包\n\
+核心: 二进制只认角色，不认文档名；开发规范由 init 模板投影；项目由 loom clone / loom send / loom rrun 注入远端开发。\n\
 用法:\n\
   开场与形状\n\
-    hub init <模板> [目录] [--force]   生成中性骨架 + 投影模板文档\n\
-    hub adopt <模板> [目录] 只补缺，不覆盖已有内容\n\
-    hub template [list|show|from]      模板：远端分支 / 裁剪生成\n\
-    hub extract <项目> <关注面.json>    按关注面从项目抽片段\n\
-    hub apply <源模板> <focus.json> <新名> [--push]  生成新模板，源不动\n\
-    hub brief                 会话开场最小上下文\n\
-    hub config [show|set]     根目录持久配置（repository / agent / PAT 路径）\n\
-    hub project               当前项目指针（覆盖式）\n\
-    hub status                 包完整性读数\n\
-    hub doctor                 单二进制与通道复核\n\
-    hub skill [名]             渐进式披露（无参列索引）\n\
-    hub context <名>           外部注入的口吻陈述\n\
-    hub check                  呈现判据声明与当前读数\n\
+    loom init <模板> [目录] [--force]   生成中性骨架 + 投影模板文档\n\
+    loom adopt <模板> [目录] 只补缺，不覆盖已有内容\n\
+    loom template [list|show|from]      模板：远端分支 / 裁剪生成\n\
+    loom extract <项目> <关注面.json>    按关注面从项目抽片段\n\
+    loom apply <源模板> <focus.json> <新名> [--push]  生成新模板，源不动\n\
+    loom brief                 会话开场最小上下文\n\
+    loom config [show|set]     根目录持久配置（repository / agent / PAT 路径）\n\
+    loom project               当前项目指针（覆盖式）\n\
+    loom status                 包完整性读数\n\
+    loom doctor                 单二进制与通道复核\n\
+    loom skill [名]             渐进式披露（无参列索引）\n\
+    loom context <名>           外部注入的口吻陈述\n\
+    loom check                  呈现判据声明与当前读数\n\
   项目注入与命令转发（不做自动分发）\n\
-    hub clone <url> [目录]     远端仓库克隆 + 设当前项目\n\
-    hub send <本地> [远端路径]  上传文件到远端 runner\n\
-    hub lrun <命令> [cwd]       本地执行（计数埋点）\n\
-    hub rrun <命令> [cwd]       远端值守执行（计数埋点）\n\
-    hub run <命令> [cwd]        归位别名：同 rrun\n\
-    hub steps <步骤.json>       串式命令，一次往返\n\
-    hub run '__put <文件>'       特殊命令：让值守回传文件\n\
-    hub get <远端文件> [本地名]   同 __put 的人用入口\n\
+    loom clone <url> [目录]     远端仓库克隆 + 设当前项目\n\
+    loom send <本地> [远端路径]  上传文件到远端 runner\n\
+    loom lrun <命令> [cwd]       本地执行（计数埋点）\n\
+    loom rrun <命令> [cwd]       远端值守执行（计数埋点）\n\
+    loom run <命令> [cwd]        归位别名：同 rrun\n\
+    loom steps <步骤.json>       串式命令，一次往返\n\
+    loom run '__put <文件>'       特殊命令：让值守回传文件\n\
+    loom get <远端文件> [本地名]   同 __put 的人用入口\n\
   Memory（追加式、结构化、渐进披露）\n\
-    hub mem [子命令]           索引 / 追加 / 搜索 / 展开 / Topic\n\
+    loom mem [子命令]           索引 / 追加 / 搜索 / 展开 / Topic\n\
   值守与同步后端\n\
-    hub shell [名]             开值守会话（默认 dev）\n\
-    hub which                  值守存活探测（心跳）\n\
-    hub shell-drop [名]        删会话分支 + cancel run\n\
-    hub branch <名>            建立隔离远程分支\n\
-    hub sync [分支]            提交形状声明做 Agent 交流\n\
-    hub peers                  Agent 形状只读发现\n\
-    hub patch <本地.patch>     提交 patch 到同步后端\n\
-    hub remote-build <项目> [patch]  触发远程编译\n\
-    hub cache-get [文件]       经值守回传产物\n\
-    hub cache-drop             用完即弃：删除独立缓存分支\n\
-    hub build-readout          读远端编译缓存读数\n\
-    hub pack <输出.zip>        重新打自包含包\n\
-环境: HUB_ROOT / HUB_TOKEN / HUB_PAT_FILE / HUB_REPO / HUB_AGENT / HUB_BRIEF_EVERY");
+    loom shell [名]             开值守会话（默认 dev）\n\
+    loom which                  值守存活探测（心跳）\n\
+    loom shell-drop [名]        删会话分支 + cancel run\n\
+    loom branch <名>            建立隔离远程分支\n\
+    loom sync [分支]            提交形状声明做 Agent 交流\n\
+    loom peers                  Agent 形状只读发现\n\
+    loom patch <本地.patch>     提交 patch 到同步后端\n\
+    loom remote-build <项目> [patch]  触发远程编译\n\
+    loom cache-get [文件]       经值守回传产物\n\
+    loom cache-drop             用完即弃：删除独立缓存分支\n\
+    loom build-readout          读远端编译缓存读数\n\
+    loom pack <输出.zip>        重新打自包含包\n\
+环境: LOOM_ROOT / LOOM_TOKEN / LOOM_PAT_FILE / LOOM_REPO / LOOM_AGENT / LOOM_BRIEF_EVERY");
 }
 
 fn main() {
@@ -1672,7 +1678,7 @@ fn main() {
         Some("cache-drop") => cache_drop(),
         Some("build-readout") => build_readout(),
         Some("which") => shell_which(),
-        Some("check") => hub_check(),
+        Some("check") => loom_check(),
         Some("send") => shell_send(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or("")),
         Some("steps") => shell_steps(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("shell") => shell_open(a.get(1).map(|s| s.as_str()).unwrap_or("")),
@@ -1682,7 +1688,7 @@ fn main() {
         Some("rrun") => rrun(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or(".")),
         Some("run") => rrun(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or(".")),
         Some("shell-drop") => shell_drop(a.get(1).map(|s| s.as_str()).unwrap_or("")),
-        Some("pack") => pack(a.get(1).map(|s| s.as_str()).unwrap_or("hub.zip")),
+        Some("pack") => pack(a.get(1).map(|s| s.as_str()).unwrap_or("loom.zip")),
         Some(_) => usage(),
     }
 }
