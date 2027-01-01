@@ -1,0 +1,8 @@
+{
+  "schema": "hub-config/1",
+  "repository": "xcrtp/devpages",
+  "agent": "loom",
+  "pat_file": ".loom_token",
+  "note": "仓库、Agent 与 PAT 路径持久在打包根目录；PAT 实体只随本地包，不进远程",
+  "env_override": "LOOM_REPO / LOOM_AGENT / LOOM_PAT_FILE / LOOM_TOKEN 优先于本文件"
+}
