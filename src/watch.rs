@@ -191,6 +191,9 @@ fn put_bytes(path: &str, raw: &[u8]) -> bool {
     for attempt in 0..5 {
         // 先确定文件状态：GET 失败或 200 却无 sha，都不得进 PUT（否则必吃 422）。
         let g = api("GET", &format!("{}&n={}", refq(path), nanos()), None);
+        if attempt == 0 && g.0 != 200 {
+            println!("put {} 前 GET={} body={}", path, g.0, g.1.chars().take(140).collect::<String>());
+        }
         if g.0 != 200 && g.0 != 404 {
             log_throttle(&format!("get:{}", path), &format!("put {} 前 GET 异常 {}，稍后重试", path, g.0));
             thread::sleep(Duration::from_millis(500 * (attempt + 1))); continue;
@@ -224,7 +227,8 @@ fn bootstrap(st: &Shared) {
         ("jobs.json", "{\"schema\":\"hub-jobs/1\",\"count\":0}"),
         ("out.json", "{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"\"}"),
     ] {
-        let (c, _, _) = api("GET", &format!("{}&n={}", refq(p), nanos()), None);
+        let (c, gb, _) = api("GET", &format!("{}&n={}", refq(p), nanos()), None);
+        println!("bootstrap GET {} → {} body={}", p, c, gb.chars().take(160).collect::<String>());
         if c == 404 { put_bytes(p, obj.as_bytes()); }
     }
     let _ = st;
