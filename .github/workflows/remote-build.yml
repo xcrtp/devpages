@@ -110,12 +110,8 @@ jobs:
           echo "target 体积: $(du -sh zela-src/target | cut -f1)"
           ls -lh bin/zela-bin
 
-      - name: 上传二进制工件
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ inputs.project }}-bin
-          path: bin/${{ inputs.project }}-bin
-          if-no-files-found: error
+      # 不上传 Actions 工件：实体只走独立缓存分支的 contents/raw，
+      # 工件下载会 302 到白名单外 blob 域，且 cache-get 不消费它。
 
       # 独立分支 + 强推：orphan 提交只含一份二进制，不留历史。
       - name: 强推到独立缓存分支

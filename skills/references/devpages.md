@@ -24,7 +24,9 @@
 hub remote-build <项目>   # workflow_dispatch，本地不编译
 hub cache-get             # 按 artifact 名 + key 提示取回到 bin/
 ```
-`remote-build.yml` 有两路产物：Actions 工件（会 302 到 Azure blob 域，白名单外出口取不到），以及**独立缓存分支**——orphan 提交只含一份二进制，强推到 `cache/zela-bin`，实体经 `api.github.com` 的 `contents/raw` 读写。取回后 `hub cache-drop` 删 ref，不留历史、不回填。
+`remote-build.yml` 只有一路产物：**独立缓存分支**——orphan 提交只含一份二进制，强推到 `cache/zela-bin`，实体经 `api.github.com` 的 `contents/raw` 读写。取回后 `hub cache-drop` 删 ref，不留历史、不回填。
+
+不上传 Actions 工件：工件下载会 302 到白名单外 Azure blob 域，`cache-get` 也不消费它。此前积累的冗余 `zela-bin` / `hub-bin` 工件已清理，只留 Pages 部署自身的 `github-pages` 工件（18 个，合计约 0.5 MiB）。这省下共享的 500 MB 工件配额，也避免"看着有产物其实取不到"的假成功。
 
 编译目标可切 `gnu` / `musl`；静态 PIE 产物跨 glibc 版本可用，动态产物只保证同代 runner 可用。单文件受 Contents API 100 MB 限制，base64 通道实际稳妥上限约 75 MiB；普通 git 提交 >50 MiB 有警告、>100 MiB 被阻止。`cache-get` 带 `Accept: application/vnd.github.raw+json`，否则 1 MB 以上文件的 `content` 会是空串。
 
@@ -49,7 +51,7 @@ hub cache-drop              # 用完即弃
 - `hub doctor` 显示同步后端可达与分支数；
 - `hub sync` 后另起一处 `hub peers` 读到同一 name 与 shape 串；
 - `hub remote-build` 返回 204 且 run 出现在 Actions；
-- `hub cache-get` 后 `bin/` 出现工件，两次同输入 sha 相同。
+- `hub cache-get` 后 `bin/` 出现 ELF 二进制，两次同输入 sha 相同。
 
 ## 边界
 判定权在第三方检查侧。`peers` 可查阅、`check` 可复算，但都不进主干、不参与判定。缺凭证时命令只打印计划或标 ⚠，不改包、不写状态词。
