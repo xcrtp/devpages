@@ -1,0 +1,10 @@
+{
+  "schema": "hub-work-cache/1",
+  "note": "注册值守 runner 重启时自动恢复的工作缓存；显式注册，不隐式扫描",
+  "paths": [
+    "src/target"
+  ],
+  "setup": [
+    "rustup target add x86_64-unknown-linux-musl"
+  ]
+}
