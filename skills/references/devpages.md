@@ -35,3 +35,11 @@ loom shell-drop             删会话分支并 cancel run
 - 判据外置：`checks/shapes.json` 声明形状，第三方检查侧复算，`loom check` 只呈现。
 - 公共仓库标准 runner 不消耗计费额度；单 job 6 小时硬上限、值守空闲自退。
 - `loom doctor` 一次给出后端可达、REST 配额、并发 run、心跳新鲜度四项读数。
+
+## 承载层自适应（send）
+
+`loom send` 按体积自动选档，用户不感知片：≤ `LOOM_PART_SIZE`（默认 16 KiB）单片直送；中档自动切片、序号落地、合并后按总 sha12 准入，不符带理由拒收并删坏片；超过 `LOOM_BRANCH_LIMIT`（默认 4 MiB）走 orphan 强推独立分支、runner 取回、读完回收。命令去向仍由人显式选（`lrun` 本地 / `rrun` 远端），这里只自适应一份文件怎么送。大 body 的 API 提交走 stdin，避开命令行单参数上限。
+
+## 独立 Git 同步
+
+`loom git clone <url> [目录]` 在包外引入本地仓（默认 `--depth 1`，`LOOM_GIT_DEPTH` 可调），`.git` 不进 loom 包；`loom git status|push|pull [目录] [分支]` 做本地仓与远端的拓扑同步，方向显式，不做隐式自动同步。认证由 `http.extraHeader` 临时注入，明文不落盘、不进读数。
