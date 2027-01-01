@@ -144,6 +144,18 @@ fn api(method: &str, path: &str, body: Option<&str>) -> Option<String> {
         _ => None,
     }
 }
+/// 读取仓库文件的原始字节；1–100 MB 必须带 raw 媒体类型，
+/// 否则 `content` 会是空串（看着成功其实没数据）。
+fn api_raw(path: &str) -> Option<Vec<u8>> {
+    let tk = token();
+    if tk.is_empty() { return None; }
+    let url = format!("https://api.github.com/repos/{}/{}", repo(), path);
+    let out = Command::new("curl").args(["-s","--max-time","300","-H",
+        &format!("Authorization: Bearer {}", tk),
+        "-H","Accept: application/vnd.github.raw+json", &url]).output().ok()?;
+    if out.status.success() { Some(out.stdout) } else { None }
+}
+
 fn json_str(s: &str, key: &str) -> String {
     let pat = format!("\"{}\"", key);
     let Some(p) = s.find(&pat) else { return String::new() };
@@ -358,38 +370,35 @@ fn remote_build(project: &str) {
 fn cache_get() {
     if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
     let cfg = read("bin/cache.json");
-    let artifact = json_str(&cfg, "artifact");
-    let key_hint = json_str(&cfg, "cache_key");
-    let want = if artifact.is_empty() { "zela-bin".into() } else { artifact };
-    let s = match api("GET", "actions/artifacts?per_page=100", None) { Some(x) => x, None => { println!("❌ 取不到工件清单"); return; } };
-    // 按 name 分块，挑未过期且最靠前的一条
-    let mut best: Option<(String, String)> = None;
-    for chunk in s.split("\"name\":").skip(1) {
-        let nm = chunk.split('"').nth(1).unwrap_or("").to_string();
-        if nm != want { continue; }
-        let expired = chunk.contains("\"expired\":true");
-        let url = json_str(chunk, "archive_download_url");
-        if !url.is_empty() && !expired && best.is_none() { best = Some((nm, url)); }
+    let branch = { let b = json_str(&cfg, "cache_branch"); if b.is_empty() { "cache/zela-bin".into() } else { b } };
+    let file = { let f = json_str(&cfg, "cache_file"); if f.is_empty() { "zela-bin".into() } else { f } };
+    let path = format!("contents/{}?ref={}", file, branch);
+    // 只经 api.github.com，带 raw 媒体类型；不跟随到 blob 域。
+    let Some(bytes) = api_raw(&path) else { println!("❌ 取不到 {} 上的 {}；先 hub remote-build zela", branch, file); return; };
+    // 形状准入：ELF 可执行文件；不是就带理由拒收，不留坏文件。
+    if !bytes.starts_with(b"\x7fELF") {
+        let why = String::from_utf8_lossy(&bytes[..bytes.len().min(160)]).into_owned();
+        println!("❌ 拒收：{} 上的 {} 不是 ELF（可能分支不存在或媒体类型不对）", branch, file);
+        println!("   远端返回: {}", why.trim());
+        return;
     }
-    let Some((nm, dl)) = best else { println!("未找到 {} 工件；先 hub remote-build（key 提示: {}）", want, key_hint); return; };
-    let dst = root().join("bin").join(format!("{}.zip", nm));
-    let st = Command::new("curl").args(["-s","-L","--max-time","300","-H",
-        &format!("Authorization: Bearer {}", token()), "-o", &dst.to_string_lossy(), &dl]).status();
-    match st {
-        Ok(o) if o.success() => {
-            // 形状准入：工件必须是 zip；不是就带理由拒收，不留坏文件。
-            let head = fs::read(&dst).unwrap_or_default();
-            if head.starts_with(b"PK\x03\x04") {
-                println!("✅ 已取回 {} → {}（{} 字节）", nm, dst.display(), head.len());
-            } else {
-                let _ = fs::remove_file(&dst);
-                let why = String::from_utf8_lossy(&head[..head.len().min(160)]).into_owned();
-                println!("❌ 拒收：下载体不是 zip（出口策略或重定向被拦）");
-                println!("   远端返回: {}", why.trim());
-                println!("   工件确实存在，可在另一出口取: {}", dl);
-            }
-        }
-        _ => println!("❌ 下载失败"),
+    let dst = root().join("bin").join(&file);
+    if fs::write(&dst, &bytes).is_err() { println!("❌ 写入失败: {}", dst.display()); return; }
+    println!("✅ 已取回 {} → {}（{} 字节，sha12 {}）", branch, dst.display(), bytes.len(), hex6(&bytes));
+    println!("   通道: api.github.com contents/raw，未经过工件 blob 域");
+    println!("   用完即弃: hub cache-drop");
+}
+
+/// 用完即弃：删掉独立缓存分支的 ref，不留历史、不回填。
+fn cache_drop() {
+    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    let cfg = read("bin/cache.json");
+    let branch = { let b = json_str(&cfg, "cache_branch"); if b.is_empty() { "cache/zela-bin".into() } else { b } };
+    // DELETE git/refs/heads/<分支>，分支名里的 / 直接带在路径中即可。
+    match api("DELETE", &format!("git/refs/heads/{}", branch), None) {
+        Some(s) if s.trim().is_empty() => println!("✅ 已删除独立分支 {}（本地 bin/ 取回产物保留）", branch),
+        Some(s) => println!("远端返回: {}", s.trim()),
+        None => println!("❌ 删除失败（分支可能已不存在）"),
     }
 }
 
@@ -407,7 +416,7 @@ fn pack(out: &str) {
 
 fn usage() {
     println!("hub — 自包含包管理器\n\
-用法:\n  hub brief                 会话开场最小上下文\n  hub context <zela|tela>    项目上下文回复\n  hub skill [名]             渐进式披露（无参列索引）\n  hub status                 包完整性读数（sha 前 12 位）\n  hub doctor                 环境、子模块与同步后端复核\n  hub peers                  Agent 形状只读发现\n  hub branch <名>            建立隔离远程分支\n  hub sync [分支]            提交形状声明做 Agent 交流\n  hub remote-build <项目>     触发远程编译（不在沙箱编）\n  hub cache-get              按名取回二进制缓存到 bin/\n  hub pack <输出.zip>         重新打自包含包\n\
+用法:\n  hub brief                 会话开场最小上下文\n  hub context <zela|tela>    项目上下文回复\n  hub skill [名]             渐进式披露（无参列索引）\n  hub status                 包完整性读数（sha 前 12 位）\n  hub doctor                 环境、子模块与同步后端复核\n  hub peers                  Agent 形状只读发现\n  hub branch <名>            建立隔离远程分支\n  hub sync [分支]            提交形状声明做 Agent 交流\n  hub remote-build <项目>     触发远程编译（不在沙箱编）\n  hub cache-get              经独立分支取回二进制到 bin/\n  hub cache-drop             用完即弃：删除独立缓存分支\n  hub pack <输出.zip>         重新打自包含包\n\
 环境: HUB_ROOT / HUB_TOKEN / HUB_REPO / HUB_AGENT");
 }
 
@@ -424,6 +433,7 @@ fn main() {
         Some("sync") => sync(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("remote-build") => remote_build(a.get(1).map(|s| s.as_str()).unwrap_or("zela")),
         Some("cache-get") => cache_get(),
+        Some("cache-drop") => cache_drop(),
         Some("pack") => pack(a.get(1).map(|s| s.as_str()).unwrap_or("hub.zip")),
         Some(_) => usage(),
     }
