@@ -167,6 +167,20 @@ fn json_str(s: &str, key: &str) -> String {
     let Some(e) = rest.find('"') else { return String::new() };
     rest[..e].to_string()
 }
+/// 取标量：字符串或裸数字/布尔，不像 json_str 那样跳过数字误取下一个字段。
+fn json_scalar(s: &str, key: &str) -> String {
+    let pat = format!("\"{}\"", key);
+    let Some(p) = s.find(&pat) else { return String::new() };
+    let rest = &s[p + pat.len()..];
+    let Some(a) = rest.find(':') else { return String::new() };
+    let r = rest[a+1..].trim_start();
+    if let Some(stripped) = r.strip_prefix('"') {
+        return stripped.find('"').map(|e| stripped[..e].to_string()).unwrap_or_default();
+    }
+    r.split(|c: char| c == ',' || c == '}' || c == '\n' || c.is_whitespace())
+        .next().unwrap_or("").to_string()
+}
+
 fn json_items(s: &str, key: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = s;
@@ -431,16 +445,16 @@ fn build_readout() {
         println!("❌ 后端还没有读数；先 hub remote-build zela"); return;
     };
     let s = String::from_utf8_lossy(&bytes);
-    let hit = json_str(&s, "cache_hit");
+    let hit = json_scalar(&s, "cache_hit");
     println!("## hub build-readout — 编译缓存读数（{}）\n", repo());
-    println!("run              {}", json_str(&s, "run"));
-    println!("target / patch   {} / {}", json_str(&s, "target"), json_str(&s, "patch"));
+    println!("run              {}", json_scalar(&s, "run"));
+    println!("target / patch   {} / {}", json_scalar(&s, "target"), json_scalar(&s, "patch"));
     println!("cache_hit        {}", if hit == "true" { "✅ 精确命中" } else if hit.is_empty() { "—" } else { "❌ 未命中（冷编译或仅部分回退）" });
-    println!("matched_key      {}", json_str(&s, "cache_matched_key"));
-    println!("cache_key        {}", json_str(&s, "cache_key"));
-    println!("compile_seconds  {} 秒", json_str(&s, "compile_seconds"));
-    println!("target_size      {}", json_str(&s, "target_size"));
-    println!("bin_sha12        {}", json_str(&s, "bin_sha12"));
+    println!("matched_key      {}", json_scalar(&s, "cache_matched_key"));
+    println!("cache_key        {}", json_scalar(&s, "cache_key"));
+    println!("compile_seconds  {} 秒", json_scalar(&s, "compile_seconds"));
+    println!("target_size      {}", json_scalar(&s, "target_size"));
+    println!("bin_sha12        {}", json_scalar(&s, "bin_sha12"));
     println!("\n判据: 同 key 连跑两次，第二次 cache_hit=true 且 compile_seconds 显著下降、bin_sha12 不变。");
 }
 

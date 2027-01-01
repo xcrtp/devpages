@@ -141,8 +141,8 @@ jobs:
         if: inputs.project == 'zela'
         env:
           GH_TOKEN: ${{ github.token }}
-          CACHE_HIT: ${{ steps.target-cache.outputs.cache-hit }}
-          CACHE_MATCHED: ${{ steps.target-cache.outputs.cache-matched-key }}
+          CACHE_HIT: ${{ steps['target-cache'].outputs['cache-hit'] }}
+          CACHE_MATCHED: ${{ steps['target-cache'].outputs['cache-matched-key'] }}
           COMPILE_SECS: ${{ steps.compile.outputs.compile_seconds }}
           CACHE_KEY: zela-target-${{ inputs.target }}-${{ hashFiles('zela-src/Cargo.lock') }}-${{ hashFiles('patches/**') }}
         run: |
