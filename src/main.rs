@@ -1237,6 +1237,38 @@ fn wait_timeout() -> u64 {
     envv("WAIT_TIMEOUT").and_then(|x| x.parse::<u64>().ok()).unwrap_or(960).clamp(30, 7200)
 }
 
+/// 提交一份命令形状：cmd.json（最新一条兼容读数）+ cmd/<nonce>.json（并行 inbox，唯一路径）。
+/// 409 重试；两处都是覆盖式/唯一路径，可安全重提交。
+fn submit_shape(shape: &str, br: &str, nonce: &str) -> bool {
+    for attempt in 0..4 {
+        let bust = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos()).unwrap_or(0);
+        let existing = api("GET", &format!("contents/cmd.json?ref={}&n={}", br, bust), None)
+            .map(|x| json_str(&x, "sha")).unwrap_or_default();
+        let extra = if existing.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", existing) };
+        let body = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
+            nonce, b64_encode(shape.as_bytes()), br, extra);
+        match api("PUT", "contents/cmd.json", Some(&body)) {
+            Some(x) if x.contains("\"content\"") => {
+                let inbox = format!("contents/cmd/{}.json", nonce);
+                let ibody = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"}}",
+                    nonce, b64_encode(shape.as_bytes()), br);
+                if api("PUT", &inbox, Some(&ibody)).is_none() {
+                    println!("⚠ inbox 形状未写入，回退到 cmd.json 单通道");
+                }
+                return true;
+            },
+            Some(x) if x.contains("409") || x.contains("is at ") => {
+                std::thread::sleep(std::time::Duration::from_millis(600 * (attempt + 1)));
+                continue;
+            },
+            Some(x) => { println!("提交命令失败: {}", x.trim()); return false; },
+            None => { println!("❌ 提交命令失败（会话分支可能不存在）"); return false; }
+        }
+    }
+    false
+}
+
 fn shell_submit(shape: &str) -> Option<String> {
     let br = shell_branch(&session());
     let (fresh, why) = hb_state();
@@ -1249,33 +1281,8 @@ fn shell_submit(shape: &str) -> Option<String> {
         return None;
     }
     let nonce = json_str(shape, "nonce");
-    // contents API 在刚 PUT 过后可能短暂返回旧 sha，带 cache-buster + 409 重试。
-    let mut committed = false;
-    for attempt in 0..4 {
-        let bust = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos()).unwrap_or(0);
-        let existing = api("GET", &format!("contents/cmd.json?ref={}&n={}", br, bust), None)
-            .map(|x| json_str(&x, "sha")).unwrap_or_default();
-        let extra = if existing.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", existing) };
-        let body = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
-            nonce, b64_encode(shape.as_bytes()), br, extra);
-        match api("PUT", "contents/cmd.json", Some(&body)) {
-            Some(x) if x.contains("\"content\"") => { committed = true; break; },
-            Some(x) if x.contains("409") || x.contains("is at ") => {
-                std::thread::sleep(std::time::Duration::from_millis(600 * (attempt + 1)));
-                continue;
-            },
-            Some(x) => { println!("提交命令失败: {}", x.trim()); return None; },
-            None => { println!("❌ 提交命令失败（会话分支可能不存在）"); return None; }
-        }
-    }
-    if !committed { println!("❌ 提交命令失败：cmd.json 形状被并发改写（重试 4 次仍 409）"); return None; }
-    // 并行 inbox：每命令一份唯一形状，互不覆盖；cmd.json 只作最新一条的兼容读数。
-    let inbox = format!("contents/cmd/{}.json", nonce);
-    let ibody = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"}}",
-        nonce, b64_encode(shape.as_bytes()), br);
-    if api("PUT", &inbox, Some(&ibody)).is_none() {
-        println!("⚠ inbox 形状未写入，回退到 cmd.json 单通道");
+    if !submit_shape(shape, &br, &nonce) {
+        println!("❌ 提交命令失败：cmd.json 形状被并发改写（重试 4 次仍 409）"); return None;
     }
     // 唯一收敛：out/<nonce>.json.nonce == cmd.json.nonce。心跳停只作提示，不作为放弃条件
     //（长命令期间 busy 由心跳线程的 reason 读数区分，不再误判成退出）。
@@ -1286,12 +1293,20 @@ fn shell_submit(shape: &str) -> Option<String> {
     let limit = std::time::Duration::from_secs(wait_timeout());
     let mut hinted = false;
     let mut handover_hinted = false;
+    let mut last_resubmit = std::time::Instant::now();
+    let mut resubmits = 0;
     loop {
         for p in [&path, &legacy] {
             if let Some(b) = api_raw(p) {
                 let t = String::from_utf8_lossy(&b).into_owned();
                 if json_str(&t, "nonce") == nonce { return Some(t); }
             }
+        }
+        // 提交被并发覆盖的兜底：久未受理则重提交自己的形状（cmd.json + 唯一 inbox）。
+        if resubmits < 3 && last_resubmit.elapsed().as_secs() >= 6 {
+            last_resubmit = std::time::Instant::now(); resubmits += 1;
+            println!("ℹ 未受理，重提交本命令形状（第 {} 次）", resubmits);
+            let _ = submit_shape(shape, &br, &nonce);
         }
         if t0.elapsed() > limit {
             println!("❌ 回执等待上限 {}s（LOOM_WAIT_TIMEOUT 可调）；以 nonce 为准，命令可能仍在执行", wait_timeout());
@@ -2440,6 +2455,10 @@ mod tests {
         assert!(!shape_sane(r#"{"cmd":"echo ok","timeout":90}"#));
         assert!(!shape_sane(r#"{"schema":"x","nonce":"a","cmd":"unterminated }"#));
         assert!(!shape_sane("[]"));
+    }
+    #[test] fn 提交形状自检可用() {
+        assert!(shape_sane("{\"schema\":\"hub-cmd/1\",\"nonce\":\"a\",\"cmd\":\"echo ok\"}"));
+        assert!(!shape_sane("{\"nonce\":\"a\""));
     }
     #[test] fn 承载分档默认值() {
         assert_eq!(part_size(), 16 * 1024);
