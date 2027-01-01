@@ -2188,10 +2188,11 @@ fn rrun_opts(a: &[String]) {
     let cmd = a.get(i).map(|s| s.as_str()).unwrap_or("");
     let cwd = a.get(i + 1).map(|s| s.as_str()).unwrap_or(".");
     if cmd.is_empty() { println!("用法: loom rrun [--long|--timeout N|--workspace W] <命令> [cwd]"); return; }
-    let ws = if ws_override.is_empty() { workspace_for(cwd, cmd) } else { ws_override };
+    let explicit = !ws_override.is_empty();
+    let ws = if explicit { ws_override } else { workspace_for(cwd, cmd) };
     counted_bump();
     println!("超时        {} s{}", timeout, if timeout == 90 { "（默认；长命令用 --long/--timeout）" } else { "（显式指定）" });
-    println!("workspace   {}{}", ws, if ws_override.is_empty() { "（config 映射）" } else { "（显式覆盖）" });
+    println!("workspace   {}{}", ws, if explicit { "（显式覆盖）" } else { "（config 映射）" });
     shell_run(cmd, cwd, timeout, &ws);
 }
 
