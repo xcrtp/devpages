@@ -92,6 +92,7 @@ jobs:
           with open("/tmp/work-cache-setup.sh", "w") as f:
               f.write("set -e\n")
               for c in setups: f.write(c + "\n")
+          with open("/tmp/work-cache-key", "w") as f: f.write(key)
           print("注册路径", len(paths), "条 / key", key, "/ setup", len(setups), "条")
           PYEOF
 
@@ -104,6 +105,12 @@ jobs:
           key: loom-work-${{ inputs.session }}-${{ steps.work-cache.outputs.key }}
           restore-keys: |
             loom-work-${{ inputs.session }}-
+
+      - name: 记录工作缓存读数
+        if: steps.work-cache.outputs.count != '0'
+        run: |
+          echo "${{ steps['work-restore'].outputs['cache-hit'] }}" > /tmp/work-cache-hit
+          echo "${{ steps['work-restore'].outputs['cache-matched-key'] }}" > /tmp/work-cache-matched
 
       - name: 执行恢复命令
         if: steps.work-cache.outputs.count != '0'
@@ -156,8 +163,11 @@ jobs:
           CACHE_HIT = os.environ.get("CACHE_HIT", "")
           CACHE_MATCHED = os.environ.get("CACHE_MATCHED", "")
           BIN_PATH = os.environ.get("BIN_PATH", "")
-          WORK_CACHE_HIT = os.environ.get("WORK_CACHE_HIT", "")
-          WORK_CACHE_KEY = os.environ.get("WORK_CACHE_KEY", "")
+          def slurp(p):
+              try: return open(p).read().strip()
+              except Exception: return ""
+          WORK_CACHE_HIT = slurp("/tmp/work-cache-hit")
+          WORK_CACHE_KEY = slurp("/tmp/work-cache-matched") or slurp("/tmp/work-cache-key")
 
           def req(path, method="GET", body=None, etag=None, long=False):
               url = API + path + "?ref=" + BRANCH if "?" not in path else API + path
