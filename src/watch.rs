@@ -160,9 +160,8 @@ fn api(method: &str, path: &str, body: Option<&str>) -> (u16, String, String) {
     let accept = "Accept: application/vnd.github+json".to_string();
     let ua = "User-Agent: loom-watch".to_string();
     let ct = "Content-Type: application/json".to_string();
-    let cc = "Cache-Control: no-cache".to_string();
-    let mut ex = vec![auth.as_str(), accept.as_str(), ua.as_str(), cc.as_str()];
-    if body.is_some() { ex.push(ct.as_str()); }
+    let mut ex = vec![auth.as_str(), accept.as_str()];
+    if body.is_some() { ex.push(ua.as_str()); ex.push(ct.as_str()); }
     let url = format!("https://api.github.com/repos/{}/{}", repo, path);
     curl(method, &url, body, &ex, if body.is_some() { 120 } else { 20 })
 }
@@ -229,7 +228,11 @@ fn bootstrap(st: &Shared) {
         ("out.json", "{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"\"}"),
     ] {
         let (c, gb, _) = api("GET", &refq(p), None);
-        println!("bootstrap GET {} → {} ref={} body={}", p, c, br(), gb.chars().take(120).collect::<String>());
+        let url = format!("https://api.github.com/repos/{}/{}", v("REPO"), refq(p));
+        let plain = curl("GET", &url, None, &[format!("Authorization: Bearer {}", v("GH_TOKEN")).as_str(),
+            "Accept: application/vnd.github+json"], 20);
+        println!("bootstrap GET {} → {} / plain {} url={} body={} plainbody={}", p, c, plain.0, url,
+            gb.chars().take(80).collect::<String>(), plain.1.chars().take(80).collect::<String>());
         if c == 404 { put_bytes(p, obj.as_bytes()); }
     }
     let _ = st;
