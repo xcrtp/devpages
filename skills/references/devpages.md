@@ -24,7 +24,17 @@
 hub remote-build <项目>   # workflow_dispatch，本地不编译
 hub cache-get             # 按 artifact 名 + key 提示取回到 bin/
 ```
-`remote-build.yml`：`actions/cache@v4` 的 key 由源码哈希构成；未命中才编译；产物 `upload-artifact`。默认项目 `hub` 编管理器自身（源码随包在 `main`），`zela` 项目走远端源码拉取，需注入跨仓凭证 secret。缓存命中时两次同输入工件 sha 相同，本地零编译。
+`remote-build.yml` 有两路产物：Actions 工件（会 302 到 Azure blob 域，白名单外出口取不到），以及**独立缓存分支**——orphan 提交只含一份二进制，强推到 `cache/zela-bin`，实体经 `api.github.com` 的 `contents/raw` 读写。取回后 `hub cache-drop` 删 ref，不留历史、不回填。
+
+编译目标可切 `gnu` / `musl`；静态 PIE 产物跨 glibc 版本可用，动态产物只保证同代 runner 可用。单文件受 Contents API 100 MB 限制，base64 通道实际稳妥上限约 75 MiB；普通 git 提交 >50 MiB 有警告、>100 MiB 被阻止。`cache-get` 带 `Accept: application/vnd.github.raw+json`，否则 1 MB 以上文件的 `content` 会是空串。
+
+```
+hub remote-build zela       # 编译 + 强推独立分支
+hub cache-get               # 经 contents/raw 取回，ELF 形状准入
+hub cache-drop              # 用完即弃
+```
+
+形状准入：下载体必须是 `\x7fELF`；不是就带理由拒收，不留坏文件。判据是本地产物 sha12 与分支 blob 一致，且能实跑。
 
 ## 收拢的散件
 | 原先散在 | 现在 |
