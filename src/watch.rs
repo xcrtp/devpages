@@ -111,6 +111,44 @@ fn json_objs(s: &str, key: &str) -> Vec<String> {
     }
     out
 }
+/// 取顶层 JSON 数组里的对象文本（contents 目录列表用）。
+fn json_top_objects(s: &str) -> Vec<String> {
+    let lb = match s.find('[') { Some(p) => p, None => return vec![] };
+    let rest = &s[lb+1..]; let mut depth = 0i32; let mut start: Option<usize> = None; let mut out = vec![];
+    for (i, c) in rest.char_indices() {
+        match c { '{' => { if depth == 0 { start = Some(i); } depth += 1; },
+            '}' => { depth -= 1; if depth == 0 { if let Some(st) = start.take() { out.push(rest[st..i+1].to_string()); } } },
+            ']' => if depth == 0 { break; }, _ => {} }
+    }
+    out
+}
+/// inbox：列 cmd/ 目录，未见过的 nonce 逐个读取并 spawn，处理完即删。
+fn drain_inbox(st: &Shared, tx: &mpsc::Sender<(String, String)>) {
+    let r = api("GET", &format!("contents/cmd?ref={}", br()), None);
+    if r.0 != 200 { return; }
+    for o in json_top_objects(&r.1) {
+        let name = json_str(&o, "name");
+        if !name.ends_with(".json") { continue; }
+        let n = name.trim_end_matches(".json").to_string();
+        let seen = { let mut s = st.lock().unwrap(); let yes = s.seen.contains(&n);
+            if !yes { s.seen.push(n.clone()); } yes };
+        if seen { continue; }
+        let (c, sh, sha) = get_content(&format!("cmd/{}", name));
+        if c == 200 {
+            let shape = String::from_utf8_lossy(&sh).into_owned();
+            if json_str(&shape, "nonce") == n {
+                let ws = workspace_of(&shape);
+                let blocked = st.lock().unwrap().blocked.contains(&ws);
+                if blocked { st.lock().unwrap().pending.push_back((n.clone(), shape)); }
+                else { spawn_job(st, tx, &n, &shape); }
+            }
+        }
+        if !sha.is_empty() {
+            let b = format!("{{\"message\":\"inbox: done\",\"sha\":\"{}\",\"branch\":\"{}\"}}", sha, br());
+            api("DELETE", &format!("contents/cmd/{}", name), Some(&b));
+        }
+    }
+}
 fn json_obj_seg(s: &str, key: &str) -> String {
     let k = format!("\"{}\"", key); let pos = match s.find(&k) { Some(p) => p + k.len(), None => return String::new() };
     let rest = &s[pos..]; let lb = match rest.find('{') { Some(p) => p, None => return String::new() };
@@ -503,7 +541,7 @@ fn main() {
     { let s = st.clone(); thread::spawn(move || heartbeat(s)); }
     let (tx, rx) = mpsc::channel::<(String, String)>();
     let mut deadline = now() + idle as f64; let mut etag = String::new();
-    let mut last_dump = 0.0f64; let mut last_lease_check = 0.0f64;
+    let mut last_dump = 0.0f64; let mut last_lease_check = 0.0f64; let mut last_inbox = 0.0f64;
     println!("值守启动: {} poll {}ms idle {}s 默认超时 {}s 并行 / epoch {}", br(), poll, idle, default_timeout, st.lock().unwrap().epoch);
     loop {
         let t = now();
@@ -558,6 +596,7 @@ fn main() {
                 log_throttle(&format!("cmdget:{}", r.0), &format!("cmd.json 读取异常 {}（稍后重试）", r.0));
             }
         }
+        if t - last_inbox > 1.0 { last_inbox = t; drain_inbox(&st, &tx); }
         gate_watch(&st); gate_release(&st, &tx);
         while let Ok((n, rd)) = rx.try_recv() {
             st.lock().unwrap().jobs.retain(|j| j.nonce != n); readout(&n, &rd);
@@ -598,6 +637,8 @@ mod tests {
         assert_eq!(json_str(&json_objs(d,"steps")[1],"cmd"), "echo \"q\"");
         assert!(json_obj_seg(d,"cfg").contains("\"x\""));
         assert_eq!(json_arr(r#"{"workspaces":["a","b"]}"#,"workspaces"), vec!["a","b"]);
+        assert_eq!(json_top_objects(r#"[{"name":"a.json"},{"name":"b.json"}]"#).len(), 2);
+        assert_eq!(json_str(&json_top_objects(r#"[{"name":"a1.json","sha":"x"}]"#)[0], "name"), "a1.json");
     }
     #[test] fn json_残缺不炸() {
         assert_eq!(json_str("{\"nonce\":", "nonce"), "");
