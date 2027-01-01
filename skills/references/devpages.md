@@ -68,3 +68,17 @@ hub cache-drop
 **基准漂移时显式拒绝**，不静默失效：patch 与上游形状绑在同一根轴上，上游一漂，编译带理由红，需重新生成 patch。这与 spec 的单向性同构：patch 是形状声明，不是历史记录；实现（workflow）对齐它。
 
 替代形态对比：fork 上游（完整历史，但多一个仓、与"不另立仓库"冲突）；overlay 分支镜像 815 份源码（不需要 apply，但搬运重）；单文件 raw 覆盖（最简单，但只适合一个文件、没有可复算的 diff 形状）。patch 叠加是"最小可复算形状"，故为默认通道。
+
+## 编译缓存（与 Fetch 缓存分开）
+
+Fetch 缓存只管依赖拉取，`target/` 不缓存 ⇒ 每次全量编译。`actions/cache@v4` 缓存 `zela-src/target` 整目录，key 由 `Cargo.lock` 哈希 + target + `patches/**` 哈希构成；`restore-keys: zela-target-<target>-` 允许部分命中，交给 cargo 自己按 fingerprint 决定重编哪些 crate。
+
+```
+hub build-readout           # 读 cache_hit / compile_seconds / bin_sha12
+```
+
+实测三档读数：冷编译 321 秒（总 354 秒）；同 key 精确命中 56 秒（总 83 秒）；改一行 patch 后部分命中 46 秒（总约 90 秒），产物 sha12 随 patch 变化，未命中版 `11754db2068e`、增量版 `978fdb952e33`。`target/` 1.6G，压缩缓存条目约 424 MB，仓库缓存额度 10 GB 足够。
+
+**判据**：同 key 连跑两次 `cache_hit=true` 且 `compile_seconds` 显著下降、`bin_sha12` 不变；改源码时精确命中失效但 `compile_seconds` 仍远小于冷编译。读数由 workflow 覆盖式写到 `build-readout.json`，hub 经 `contents/raw` 读回，不读 run 日志（日志下载会落到白名单外域）。
+
+时钟口径：`compile_seconds` 只覆盖 `cargo build`，apt 与 `rustup target add` 移出计时，读数才反映纯编译增量。
