@@ -1270,20 +1270,37 @@ fn shell_submit(shape: &str) -> Option<String> {
         }
     }
     if !committed { println!("❌ 提交命令失败：cmd.json 形状被并发改写（重试 4 次仍 409）"); return None; }
-    // 唯一收敛：out.json.nonce == cmd.json.nonce。心跳停只作提示，不作为放弃条件
+    // 唯一收敛：out/<nonce>.json.nonce == cmd.json.nonce。心跳停只作提示，不作为放弃条件
     //（长命令期间 busy 由心跳线程的 reason 读数区分，不再误判成退出）。
-    let path = format!("contents/out.json?ref={}", br);
+    // 并行回执按 nonce 寻址；out.json 保留最后一份作兼容读数。
+    let path = format!("contents/out/{}.json?ref={}", nonce, br);
+    let legacy = format!("contents/out.json?ref={}", br);
     let t0 = std::time::Instant::now();
     let limit = std::time::Duration::from_secs(wait_timeout());
     let mut hinted = false;
+    let mut handover_hinted = false;
     loop {
-        if let Some(b) = api_raw(&path) {
-            let t = String::from_utf8_lossy(&b).into_owned();
-            if json_str(&t, "nonce") == nonce { return Some(t); }
+        for p in [&path, &legacy] {
+            if let Some(b) = api_raw(p) {
+                let t = String::from_utf8_lossy(&b).into_owned();
+                if json_str(&t, "nonce") == nonce { return Some(t); }
+            }
         }
         if t0.elapsed() > limit {
             println!("❌ 回执等待上限 {}s（LOOM_WAIT_TIMEOUT 可调）；以 nonce 为准，命令可能仍在执行", wait_timeout());
             return None;
+        }
+        if !handover_hinted && t0.elapsed().as_secs() >= 5 {
+            let bust = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos()).unwrap_or(0);
+            if let Some(b) = api_raw(&format!("contents/handover.json?ref={}&n={}", br, bust)) {
+                let h = String::from_utf8_lossy(&b);
+                if h.contains(&nonce) {
+                    println!("ℹ 原子替换已发生：命令仍在旧 Runner {} 中执行，不会被打断；等其回执或超时",
+                        json_str(&h, "from_run"));
+                    handover_hinted = true;
+                }
+            }
         }
         if !hinted && t0.elapsed().as_secs() >= 25 {
             let (_, why) = hb_state();
@@ -1304,7 +1321,7 @@ fn shell_submit(shape: &str) -> Option<String> {
 
 /// 项目相关短命令走值守 runner。
 /// `__put <文件>` 是特殊命令：让值守把该文件回传给 loom，不执行 shell。
-fn shell_run(cmd: &str, cwd: &str) {
+fn shell_run(cmd: &str, cwd: &str, timeout: u64) {
     if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
     if let Some(rest) = cmd.strip_prefix("__put ") {
         return shell_get(rest.trim(), "");
@@ -1315,8 +1332,8 @@ fn shell_run(cmd: &str, cwd: &str) {
     }
     let br = shell_branch(&session());
     let nonce = shell_nonce(cmd);
-    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"{}\",\"cwd\":\"{}\",\"timeout\":900}}",
-        nonce, esc(cmd), esc(cwd));
+    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"{}\",\"cwd\":\"{}\",\"timeout\":{}}}",
+        nonce, esc(cmd), esc(cwd), timeout);
     let t0 = std::time::Instant::now();
     let Some(t) = shell_submit(&shape) else { println!("❌ 命令未回执（见上方理由；以 nonce 为唯一收敛）"); return; };
     println!("## loom run — {}（{}）\n", cmd, br);
@@ -1355,7 +1372,7 @@ fn shell_get(remote: &str, local: &str) {
     if remote.is_empty() { println!("用法: loom get <远端文件> [本地名]"); return; }
     let br = shell_branch(&session());
     let nonce = shell_nonce(&format!("put:{}", remote));
-    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":900,\"put\":\"{}\"}}",
+    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":300,\"put\":\"{}\"}}",
         nonce, esc(remote));
     let t0 = std::time::Instant::now();
     let Some(t) = shell_submit(&shape) else { println!("❌ 值守未回执；先 loom shell 开会话"); return; };
@@ -2045,7 +2062,7 @@ fn work_cache_cmd(a: &[String]) {
         .map(|b| json_str(&String::from_utf8_lossy(&b), "work_cache_key")).unwrap_or_default();
     let main_key = api_raw("contents/bin/work-cache.json?ref=main")
         .map(|b| hex6(&b)).unwrap_or_default();
-    println!("\n当前 run 读到   {}", if run_key.is_empty() { "-".into() } else { run_key.clone() });
+    println!("\n当前 run 读到   {}", if run_key.is_empty() { "-（本次未命中）".into() } else { run_key.clone() });
     println!("后端 main 注册  {}", if main_key.is_empty() { "-".into() } else { main_key.clone() });
     if !run_key.is_empty() && !main_key.is_empty() && run_key != main_key {
         println!("⚠ 两者不一致：注册已更新，但当前 run 用的是旧 key；下次正常退出 post-save 后才落盘。");
@@ -2059,14 +2076,92 @@ fn shell_quit() -> bool {
     let (fresh, _) = hb_state();
     if !fresh { return false; }
     let nonce = shell_nonce("quit");
-    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":900,\"quit\":true}}", nonce);
+    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":90,\"quit\":true}}", nonce);
     shell_submit(&shape).is_some()
 }
 
-fn rrun(cmd: &str, cwd: &str) {
-    if cmd.is_empty() { println!("用法: loom rrun <命令> [cwd]"); return; }
+
+
+
+// ── 并行后台命令管理：只读读数 + 显式 kill ────────────────────────────
+fn jobs_show() {
+    let br = shell_branch(&session());
+    let Some(b) = api_raw(&format!("contents/jobs.json?ref={}&n={}", br,
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos()).unwrap_or(0))) else {
+        println!("⚠ 无 jobs.json 读数（会话未启动或值守为旧形状）"); return;
+    };
+    let t = String::from_utf8_lossy(&b);
+    println!("## loom jobs — 值守后台命令（并行）\n");
+    println!("epoch       {}", json_scalar(&t, "epoch"));
+    println!("run_id      {}", json_str(&t, "run_id"));
+    println!("默认超时    {} s", json_scalar(&t, "default_timeout"));
+    println!("在跑        {} 条", json_scalar(&t, "count"));
+    for o in json_objs(&t, "jobs") {
+        println!("  {} | {} | 已跑 {}ms / 余 {}ms / timeout {}s / pid {}",
+            json_str(&o, "nonce"), json_str(&o, "cmd"),
+            json_scalar(&o, "elapsed_ms"), json_scalar(&o, "remaining_ms"),
+            json_scalar(&o, "timeout"), json_scalar(&o, "pid"));
+    }
+    println!("\n读数是呈现，不是准入；判定由独立检查侧复算。");
+}
+
+fn handover_show() {
+    let br = shell_branch(&session());
+    let Some(b) = api_raw(&format!("contents/handover.json?ref={}&n={}", br,
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos()).unwrap_or(0))) else {
+        println!("无 handover 形状（本窗口未发生原子替换）"); return;
+    };
+    let t = String::from_utf8_lossy(&b);
+    println!("## loom handover — 最近一次原子替换\n");
+    println!("旧 epoch    {}", json_scalar(&t, "from_epoch"));
+    println!("旧 run      {}", json_str(&t, "from_run"));
+    println!("仍在旧 Runner 执行  {} 条", {
+        let mut n = 0; for _ in json_objs(&t, "jobs") { n += 1; } n
+    });
+    for o in json_objs(&t, "jobs") {
+        println!("  {} | {} | 已跑 {}ms / 余 {}ms", json_str(&o, "nonce"),
+            json_str(&o, "cmd"), json_scalar(&o, "elapsed_ms"), json_scalar(&o, "remaining_ms"));
+    }
+}
+
+fn job_kill(nonce: &str) {
+    if nonce.is_empty() { println!("用法: loom kill <nonce>"); return; }
+    let br = shell_branch(&session());
+    let n = shell_nonce(&format!("kill:{}", nonce));
+    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":90,\"kill\":\"{}\"}}",
+        n, esc(nonce));
+    let Some(t) = shell_submit(&shape) else { println!("❌ kill 未回执"); return; };
+    println!("## loom kill — {}", nonce);
+    println!("exit_code   {}", json_scalar(&t, "exit_code"));
+    let o = json_str(&t, "stdout").replace("\\n", "\n");
+    if !o.trim().is_empty() { println!("{}", o.trim_end()); }
+    let e = json_str(&t, "stderr");
+    if !e.trim().is_empty() { println!("stderr      {}", e.trim_end()); }
+}
+
+/// rrun 选项：默认 90s，长命令必须显式指定 --timeout N 或 --long(900s)。
+fn rrun_opts(a: &[String]) {
+    let mut timeout = 90u64; let mut i = 0;
+    while i < a.len() {
+        match a[i].as_str() {
+            "--long" => { timeout = 900; i += 1; },
+            "--timeout" => {
+                i += 1;
+                let v = a.get(i).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
+                if v == 0 || v > 3600 { println!("用法: --timeout <1..3600 秒>"); return; }
+                timeout = v; i += 1;
+            },
+            _ => break,
+        }
+    }
+    let cmd = a.get(i).map(|s| s.as_str()).unwrap_or("");
+    let cwd = a.get(i + 1).map(|s| s.as_str()).unwrap_or(".");
+    if cmd.is_empty() { println!("用法: loom rrun [--long|--timeout N] <命令> [cwd]"); return; }
     counted_bump();
-    shell_run(cmd, cwd);
+    println!("超时        {} s{}", timeout, if timeout == 90 { "（默认；长命令用 --long/--timeout）".into() } else { "（显式指定）".into() });
+    shell_run(cmd, cwd, timeout);
 }
 
 fn shell_drop(s: &str) {
@@ -2096,16 +2191,8 @@ fn shell_drop(s: &str) {
                 }
             }
         }
-        // 同名会话若还有别的 in_progress run 占着并发组，一并回收，避免新会话长期 pending。
-        if let Some(x) = api("GET", "actions/runs?per_page=20", None) {
-            for o in json_objs(&x, "workflow_runs") {
-                if json_str(&o, "status") != "in_progress" || json_str(&o, "name") != "shell" { continue; }
-                let id = json_scalar(&o, "id");
-                if id.is_empty() || id == rid { continue; }
-                let _ = api("POST", &format!("actions/runs/{}/cancel", id), None);
-                println!("✅ 回收残留值守 run {}", id);
-            }
-        }
+        // 不做批量 cancel：原子替换由 lease CAS 驱动，旧 run 自行让位；
+        // 仍在旧 Runner 执行的命令由 handover.json / loom handover 显式告知。
     }
     match api("DELETE", &format!("git/refs/heads/{}", br), None) {
         Some(x) if x.trim().is_empty() => println!("✅ 已删会话分支 {}", br),
@@ -2179,6 +2266,8 @@ fn usage() {
     loom send <本地> [远端路径]  上传文件（单片/自动分片/分支，自动选档）\n\
     loom git <status|push|pull|clone>  本地 Git 仓 ↔ 远程仓拓扑同步\n\
     loom work-cache [show|add|setup|del|push]  注册 runner 重启恢复的工作缓存\n\
+    loom rrun [--long|--timeout N] <命令>  默认 90s，长命令须显式指定\n\
+    loom jobs | loom kill <nonce> | loom handover  后台命令精细管理\n\
     loom lrun <命令> [cwd]       本地执行（计数埋点）\n\
     loom rrun <命令> [cwd]       远端值守执行（计数埋点）\n\
     loom run <命令> [cwd]        归位别名：同 rrun\n\
@@ -2242,10 +2331,104 @@ fn main() {
         Some("get") => shell_get(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or("")),
         Some("mem") => mem_cmd(&a[1..]),
         Some("lrun") => lrun(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or(".")),
-        Some("rrun") => rrun(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or(".")),
-        Some("run") => rrun(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or(".")),
+        Some("rrun") | Some("run") => rrun_opts(&a[1..]),
+        Some("jobs") => jobs_show(),
+        Some("handover") => handover_show(),
+        Some("kill") => job_kill(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("shell-drop") => shell_drop(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("pack") => pack(a.get(1).map(|s| s.as_str()).unwrap_or("loom.zip")),
         Some(_) => usage(),
+    }
+}
+
+// ── 单元测试：纯函数，不触网、不触持久层 ────────────────────────────
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test] fn hex6_稳定() {
+        assert_eq!(hex6(b"loom"), hex6(b"loom"));
+        assert_eq!(hex6(b"").len(), 12);
+        assert_ne!(hex6(b"a"), hex6(b"b"));
+    }
+    #[test] fn b64_往返() {
+        for raw in [b"".as_slice(), b"hello".as_slice(), b"\x00\xff\x7fELF".as_slice(),
+                    "中文与 emoji 🧵".as_bytes()] {
+            assert_eq!(b64_decode(&b64_encode(raw)), raw);
+        }
+    }
+    #[test] fn esc_unesc_往返() {
+        let s = "echo \"hi\"\npath\\to\n中文";
+        assert_eq!(unesc(&esc(s)), s);
+    }
+    #[test] fn json_str_与转义() {
+        let s = r#"{"nonce":"ab12","stdout":"line1\nline2","n":7}"#;
+        assert_eq!(json_str(s, "nonce"), "ab12");
+        assert_eq!(json_str(s, "stdout"), r"line1\nline2");
+        assert_eq!(json_str(s, "missing"), "");
+    }
+    #[test] fn json_scalar_数字与布尔() {
+        let s = r#"{"exit_code":0,"ok":true,"elapsed_ms":312,"cache_hit":"true"}"#;
+        assert_eq!(json_scalar(s, "exit_code"), "0");
+        assert_eq!(json_scalar(s, "ok"), "true");
+        assert_eq!(json_scalar(s, "elapsed_ms"), "312");
+        assert_eq!(json_scalar(s, "cache_hit"), "true");
+    }
+    #[test] fn json_arr_与_objs() {
+        let a = r#"{"paths":["src/target","/tmp/zela"],"setup":["rustup target add x"]}"#;
+        assert_eq!(json_arr(a, "paths"), vec!["src/target", "/tmp/zela"]);
+        assert_eq!(json_arr(a, "setup").len(), 1);
+        let o = r#"{"jobs":[{"nonce":"a","cmd":"x"},{"nonce":"b","cmd":"y"}]}"#;
+        let v = json_objs(o, "jobs");
+        assert_eq!(v.len(), 2);
+        assert_eq!(json_str(&v[1], "nonce"), "b");
+    }
+    #[test] fn iso_epoch_解析() {
+        assert!(iso_epoch("2027-01-01T20:00:00Z").is_some());
+        assert_eq!(iso_epoch("2027-01-01T20:00:00Z"), Some(1767290400));
+        assert!(iso_epoch("").is_none());
+        assert!(iso_epoch("not-a-time").is_none());
+    }
+    #[test] fn shape_sane_挡住半截_json() {
+        assert!(shape_sane(r#"{"schema":"hub-cmd/1","nonce":"ab","cmd":"echo ok","cwd":".","timeout":90}"#));
+        assert!(shape_sane(r#"{"schema":"hub-cmd/1","nonce":"ab","cmd":"echo \"q\"","timeout":90}"#));
+        assert!(!shape_sane(r#"{"schema":"hub-cmd/1","nonce":"broken"#));
+        assert!(!shape_sane(r#"{"cmd":"echo ok","timeout":90}"#));
+        assert!(!shape_sane(r#"{"schema":"x","nonce":"a","cmd":"unterminated }"#));
+        assert!(!shape_sane("[]"));
+    }
+    #[test] fn 承载分档默认值() {
+        assert_eq!(part_size(), 16 * 1024);
+        assert_eq!(branch_limit(), 4 * 1024 * 1024);
+        assert_eq!(wait_timeout(), 960);
+    }
+    #[test] fn access_bump_与_get() {
+        let a = access_bump("", &["m1".into()]);
+        assert_eq!(access_get(&a, "m1"), 1);
+        let b = access_bump(&a, &["m1".into(), "m2".into()]);
+        assert_eq!(access_get(&b, "m1"), 2);
+        assert_eq!(access_get(&b, "m2"), 1);
+        assert_eq!(access_get(&b, "none"), 0);
+    }
+    #[test] fn mem_weight_状态_topic_lru_新近() {
+        let e = MemEntry { id: "m1".into(), ts: 1000, agent: "loom".into(),
+            topic: "devpages".into(), status: "open".into(), summary: "".into(),
+            body: "".into(), sha: "".into(), kind: "".into(), ref_id: "".into() };
+        let idx = r#"{"w_open":3,"w_pending":4,"w_tbd":2,"w_closed":0,"w_topic":5,"w_access":1,"w_recency":3,"access_cap":10}"#;
+        let base = mem_weight(&e, idx, "", "", 1060);
+        let with_topic = mem_weight(&e, idx, "devpages", "m1:3", 1060);
+        assert!(with_topic > base);
+        let mut closed = e.clone(); closed.status = "closed".into();
+        assert!(mem_weight(&closed, idx, "devpages", "", 1060) < with_topic);
+        let mut pending = e.clone(); pending.status = "pending".into();
+        assert!(mem_weight(&pending, idx, "", "", 1060) > base);
+    }
+    #[test] fn runtime_形状字段可解析() {
+        let r = Runtime { count: 7, topic: "devpages".into(), access: "m1:2".into() };
+        let s = format!("{{\"schema\":\"hub-runtime/1\",\"count\":{},\"topic\":\"{}\",\"access\":\"{}\"}}",
+            r.count, esc(&r.topic), esc(&r.access));
+        assert_eq!(json_scalar(&s, "count"), "7");
+        assert_eq!(json_str(&s, "topic"), "devpages");
+        assert_eq!(access_get(&json_str(&s, "access"), "m1"), 2);
     }
 }
