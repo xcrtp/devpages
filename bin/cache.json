@@ -1,17 +1,17 @@
 {
   "schema": "hub-cache/1",
-  "backend": "由根目录 hub.config.json 的 repository 给出",
+  "backend": "由根目录 loom.config.json 的 repository 给出",
   "status": "索引在位（无实体）",
   "artifact": "",
   "cache_branch": "",
   "channel": "值守 put → api.github.com contents/raw（大文件经 orphan 强推独立分支，读完即回收）",
   "commands": {
-    "本地": "hub lrun",
-    "远端": "hub rrun",
-    "注入项目": "hub clone / hub send",
-    "回传": "hub get / hub run '__put ...'",
-    "判据": "hub check",
-    "存活": "hub which"
+    "本地": "loom lrun",
+    "远端": "loom rrun",
+    "注入项目": "loom clone / loom send",
+    "回传": "loom get / loom run '__put ...'",
+    "判据": "loom check",
+    "存活": "loom which"
   },
   "note": "包内不含任何项目二进制；编译在远端 runner 上进行，产物按需回传。索引只记当前形状与通道；仓库与 Agent 统一从根目录配置读取，PAT 实体不进远程。"
 }
