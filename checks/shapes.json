@@ -1,16 +1,20 @@
 {
   "schema": "hub-shape-declaration/1",
   "note": "命令、回执、心跳、Memory、项目指针与持久配置应当长成的形状；由第三方检查侧复算，loom 只呈现",
-  "cmd.json": "nonce；cmd | steps | upload | put | quit 五选一；cwd；timeout",
+  "cmd.json": "nonce；cmd | steps | upload | put | quit | kill 六选一；cwd；timeout（默认 90s，长命令显式指定）",
   "out.json": "nonce, exit_code, stdout, stderr, elapsed_ms, bin_sha12, cache_hit；可选 put_* / upload_* / compile_* / step_readouts",
-  "heartbeat.json": "schema, session, at, nonce, branch, reason(idle|busy:nonce), busy_nonce（独立线程 5s 粒度，准入阈值 20s）",
+  "heartbeat.json": "schema, session, at, nonce, branch, reason(idle|busy), busy_nonce, jobs, epoch, run_id（独立线程 5s 粒度）",
   "file": "小文件原始字节（base64 承载，≤1 MiB）",
   "cache_branch": "大文件单 blob（orphan 强推，读完即回收）",
   "memory/index.json": "schema / status_enum / 权重表 / brief_top_n / brief_every（可全读）",
   "memory/entries.jsonl": "追加式一行一条：id, ts, agent, topic, status, summary, body, sha；close 事件 kind+ref 不改写原条",
   "bin/runtime.json": "覆盖式会话级：count, topic, access（id:n 列表）；易失，新会话归零",
-  "bin/work-cache.json": "显式注册的 paths / setup；runner 重启时恢复；注册 key 与当前 run 读到 key 并排呈现",
+  "bin/work-cache.json": "显式注册的 paths / setup / setup_script（可选包内脚本路径）；runner 重启时恢复",
   "bin/project.json": "覆盖式当前项目指针：schema, name, source, dir, injected_by, at；不含项目内容",
   "loom.config.json": "根目录持久配置：schema, repository, agent, pat_file, note, env_override；不含凭证",
-  ".loom_token": "PAT 文件：随本地包、由 pat_file 指向；不进远程仓、不进 git、不进读数"
+  ".loom_token": "PAT 文件：随本地包、由 pat_file 指向；不进远程仓、不进 git、不进读数",
+  "out/<nonce>.json": "并行回执按 nonce 寻址；out.json 保留最后一份兼容读数",
+  "jobs.json": "schema, epoch, run_id, count, default_timeout, jobs(nonce, cmd, elapsed_ms, timeout, remaining_ms, pid)",
+  "lease.json": "schema, epoch, run_id, at, handover；CAS 写入即原子替换点",
+  "handover.json": "schema, from_epoch, from_run, at, jobs；显式告知仍在旧 Runner 执行的命令"
 }
