@@ -1,0 +1,149 @@
+name: shell
+
+on:
+  workflow_dispatch:
+    inputs:
+      session:
+        description: 会话名（对应 shell/<名> 分支）
+        required: true
+        default: dev
+        type: string
+      poll_ms:
+        description: ETag 轮询粒度（毫秒）
+        required: false
+        default: "300"
+        type: string
+      idle_minutes:
+        description: 空闲多少分钟后自行退出
+        required: false
+        default: "20"
+        type: string
+      patch:
+        description: 叠加 patch 名（与 remote-build 同口径）
+        required: false
+        default: zela-list-tag2.patch
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      # 一次性准备：二进制、源码、target 全留在 runner 上，之后命令不再拉缓存。
+      - name: 拉取上游并叠加 patch
+        run: |
+          set -e
+          git clone --depth 1 https://github.com/xcrtp/zela.git zela-src
+          if [ -n "${{ inputs.patch }}" ] && [ -f "patches/${{ inputs.patch }}" ]; then
+            git -C zela-src apply "$(pwd)/patches/${{ inputs.patch }}"
+          fi
+          echo "上游 HEAD: $(git -C zela-src rev-parse HEAD)"
+
+      - name: 取回编译缓存
+        id: target-cache
+        uses: actions/cache@v4
+        with:
+          path: zela-src/target
+          key: zela-target-musl-${{ hashFiles('zela-src/Cargo.lock') }}-${{ hashFiles('patches/**') }}
+          restore-keys: |
+            zela-target-musl-
+
+      - name: 编译出本地二进制
+        run: |
+          set -e
+          command -v musl-gcc >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools; }
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release --manifest-path zela-src/Cargo.toml -p zela-cli --target x86_64-unknown-linux-musl
+          strip zela-src/target/x86_64-unknown-linux-musl/release/zela || true
+          cp zela-src/target/x86_64-unknown-linux-musl/release/zela ./zela-bin
+          chmod +x ./zela-bin
+          sha256sum ./zela-bin | cut -c1-12
+
+      # 值守：ETag 条件请求，304 不计入 REST 配额，故轮询粒度可压到 300ms。
+      # 值守：ETag 条件请求，304 不计入 REST 配额，故轮询粒度可压到 300ms。
+      - name: 值守轮询
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SESSION: ${{ inputs.session }}
+          POLL_MS: ${{ inputs.poll_ms }}
+          IDLE_MIN: ${{ inputs.idle_minutes }}
+        run: |
+          set -e
+          cat > /tmp/watch.py <<'PYEOF'
+          import base64, json, os, subprocess, time, urllib.request, urllib.error
+
+          API = "https://api.github.com/repos/" + os.environ["REPO"] + "/contents/"
+          BRANCH = "shell/" + os.environ["SESSION"]
+          TOKEN = os.environ["GH_TOKEN"]
+          POLL = max(0.1, int(os.environ["POLL_MS"]) / 1000)
+          IDLE = int(os.environ["IDLE_MIN"]) * 60
+
+          def req(path, method="GET", body=None, etag=None):
+              url = API + path + "?ref=" + BRANCH if "?" not in path else API + path
+              h = {"Authorization": "Bearer " + TOKEN,
+                   "Accept": "application/vnd.github+json",
+                   "User-Agent": "hub-shell"}
+              if etag: h["If-None-Match"] = etag
+              data = json.dumps(body).encode() if body else None
+              if data: h["Content-Type"] = "application/json"
+              r = urllib.request.Request(url, data=data, headers=h, method=method)
+              try:
+                  with urllib.request.urlopen(r, timeout=20) as x:
+                      return x.status, dict(x.headers), x.read()
+              except urllib.error.HTTPError as e:
+                  return e.code, dict(e.headers), e.read()
+
+          def get_content(path, etag=None):
+              code, h, b = req(path, etag=etag)
+              if code == 200:
+                  return h.get("Etag", ""), base64.b64decode(json.loads(b)["content"])
+              return etag, None
+
+          def put_content(path, obj):
+              code, _, b = req(path, method="GET")
+              body = {"message": "out: shape", "branch": BRANCH,
+                      "content": base64.b64encode(json.dumps(obj, ensure_ascii=False).encode()).decode()}
+              if code == 200: body["sha"] = json.loads(b)["sha"]
+              c, _, r = req(path, method="PUT", body=body)
+              return c == 200 or c == 201
+
+          etag, last_nonce, deadline = "", "", time.time() + IDLE
+          print(f"值守启动: {BRANCH} poll={POLL}s idle={IDLE}s", flush=True)
+          while time.time() < deadline:
+              new_etag, raw = get_content("cmd.json", etag)
+              if raw is not None:
+                  etag = new_etag
+                  d = json.loads(raw)
+                  if d["nonce"] != last_nonce:
+                      last_nonce = d["nonce"]
+                      t0 = time.time()
+                      env = dict(os.environ); env.update(d.get("env") or {})
+                      cwd = os.path.join(os.getcwd(), d.get("cwd") or ".")
+                      try:
+                          p = subprocess.run(d["cmd"], shell=True, cwd=cwd, env=env,
+                                             capture_output=True, text=True,
+                                             timeout=d.get("timeout", 60))
+                          rc, out, err = p.returncode, p.stdout, p.stderr
+                      except subprocess.TimeoutExpired as e:
+                          rc, out, err = 124, e.stdout or "", "timeout"
+                      sha = subprocess.run(["bash","-c","sha256sum ./zela-bin | cut -c1-12"],
+                                           capture_output=True, text=True).stdout.strip()
+                      rd = {"schema": "hub-cmd-readout/1", "nonce": last_nonce,
+                            "exit_code": rc, "stdout": out[-8000:], "stderr": err[-2000:],
+                            "elapsed_ms": int((time.time()-t0)*1000),
+                            "bin_sha12": sha, "runner": os.environ.get("RUNNER_OS","")}
+                      ok = put_content("out.json", rd)
+                      print(f"执行 {last_nonce} 用时 {rd['elapsed_ms']} ms 写回={ok}", flush=True)
+                      deadline = time.time() + IDLE
+              time.sleep(POLL)
+          print("值守结束（空闲超时）", flush=True)
+          PYEOF
+          python3 /tmp/watch.py

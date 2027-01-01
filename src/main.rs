@@ -458,6 +458,110 @@ fn build_readout() {
     println!("\n判据: 同 key 连跑两次，第二次 cache_hit=true 且 compile_seconds 显著下降、bin_sha12 不变。");
 }
 
+/// JSON 字符串转义（命令形状里的 cmd / cwd 用）。
+fn esc(s: &str) -> String {
+    let mut o = String::new();
+    for c in s.chars() {
+        match c { '"' => o.push_str("\\\""), '\\' => o.push_str("\\\\"),
+                  '\n' => o.push_str("\\n"), '\r' => o.push_str("\\r"),
+                  '\t' => o.push_str("\\t"),
+                  c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+                  c => o.push(c) }
+    }
+    o
+}
+
+fn session() -> String {
+    if let Ok(x) = env::var("HUB_SESSION") { return x; }
+    let v = json_scalar(&read("bin/shell.json"), "session");
+    if v.is_empty() { "dev".into() } else { v }
+}
+
+fn shell_branch(s: &str) -> String { format!("shell/{}", s) }
+
+/// 开一个值守会话：建隔离分支 + 触发 shell.yml。
+fn shell_open(s: &str) {
+    let s = if s.is_empty() { session() } else { s.to_string() };
+    let s = s.as_str();
+    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    let br = shell_branch(s);
+    let head = api("GET", "git/ref/heads/main", None).unwrap_or_default();
+    let sha = json_str(&head, "sha");
+    if !sha.is_empty() {
+        let body = format!("{{\"ref\":\"refs/heads/{}\",\"sha\":\"{}\"}}", br, sha);
+        api("POST", "git/refs", Some(&body));
+    }
+    let body = format!("{{\"ref\":\"main\",\"inputs\":{{\"session\":\"{}\",\"poll_ms\":\"300\",\"idle_minutes\":\"20\"}}}}", s);
+    match api("POST", "actions/workflows/shell.yml/dispatches", Some(&body)) {
+        Some(x) if x.trim().is_empty() => println!("✅ 值守已触发: {}（poll 300ms，idle 20min）", br),
+        Some(x) => println!("远端返回: {}", x.trim()),
+        None => println!("❌ 触发失败"),
+    }
+    // 覆盖式会话形状，不写沿革。
+    let txt = format!("{{\n  \"schema\": \"hub-shell/1\",\n  \"session\": \"{}\",\n  \"branch\": \"{}\",\n  \"poll_ms\": 300,\n  \"note\": \"值守 runner 上二进制、源码与 target 常驻；命令经 cmd.json/out.json 往返。\"\n}}\n", s, br);
+    let _ = fs::write(root().join("bin/shell.json"), &txt);
+    println!("会话形状: bin/shell.json");
+}
+
+/// 提交命令形状并等读数。项目无关的留在沙箱，项目相关短命令走这里。
+fn shell_run(cmd: &str, cwd: &str) {
+    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    let s = session();
+    let br = shell_branch(&s);
+    let nonce = {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos().to_string()).unwrap_or_default();
+        hex6(format!("{}{}", cmd, t).as_bytes())
+    };
+    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"{}\",\"cwd\":\"{}\",\"timeout\":60}}",
+        nonce, esc(cmd), esc(cwd));
+    let existing = api("GET", &format!("contents/cmd.json?ref={}", br), None)
+        .map(|x| json_str(&x, "sha")).unwrap_or_default();
+    let extra = if existing.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", existing) };
+    let body = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
+        nonce, b64_encode(shape.as_bytes()), br, extra);
+    let t0 = std::time::Instant::now();
+    match api("PUT", "contents/cmd.json", Some(&body)) {
+        Some(x) if x.contains("\"content\"") => {},
+        Some(x) => { println!("提交命令失败: {}", x.trim()); return; },
+        None => { println!("❌ 提交命令失败（会话分支可能不存在）"); return; }
+    }
+    // 轮询 out.json 直到 nonce 匹配；ETag 条件请求也可，但短命令往返次数有限。
+    let path = format!("contents/out.json?ref={}", br);
+    let mut readout: Option<String> = None;
+    for _ in 0..120 {
+        if let Some(b) = api_raw(&path) {
+            let t = String::from_utf8_lossy(&b).into_owned();
+            if json_str(&t, "nonce") == nonce { readout = Some(t); break; }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    let Some(t) = readout else { println!("❌ 值守未在 60s 内回执（会话未启动或已空闲退出）"); return; };
+    println!("## hub run — {}（{}）\n", cmd, br);
+    println!("exit_code   {}", json_scalar(&t, "exit_code"));
+    println!("elapsed_ms  {}（runner 内）", json_scalar(&t, "elapsed_ms"));
+    println!("往返        {} ms（含提交、轮询、写回）", t0.elapsed().as_millis());
+    println!("bin_sha12   {}", json_scalar(&t, "bin_sha12"));
+    println!("runner      {}", json_scalar(&t, "runner"));
+    // stdout 字段含转义换行，做一次还原再打印
+    let out = json_str(&t, "stdout").replace("\\n", "\n").replace("\\\"", "\"");
+    let err = json_str(&t, "stderr").replace("\\n", "\n");
+    if !out.trim().is_empty() { println!("\n--- stdout ---\n{}", out.trim_end()); }
+    if !err.trim().is_empty() { println!("\n--- stderr ---\n{}", err.trim_end()); }
+}
+
+fn shell_drop(s: &str) {
+    let s = if s.is_empty() { session() } else { s.to_string() };
+    let s = s.as_str();
+    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    let br = shell_branch(s);
+    match api("DELETE", &format!("git/refs/heads/{}", br), None) {
+        Some(x) if x.trim().is_empty() => println!("✅ 已删会话分支 {}", br),
+        Some(x) => println!("远端返回: {}", x.trim()),
+        None => println!("❌ 删除失败"),
+    }
+}
+
 fn pack(out: &str) {
     let r = root();
     let parent = r.parent().unwrap_or(Path::new("."));
@@ -474,7 +578,10 @@ fn usage() {
     println!("hub — 自包含包管理器\n\
 用法:\n  hub brief                 会话开场最小上下文\n  hub context <zela|tela>    项目上下文回复\n  hub skill [名]             渐进式披露（无参列索引）\n  hub status                 包完整性读数（sha 前 12 位）\n  hub doctor                 环境、子模块与同步后端复核\n  hub peers                  Agent 形状只读发现\n  hub branch <名>            建立隔离远程分支\n  hub sync [分支]            提交形状声明做 Agent 交流\n  hub remote-build <项目> [patch]  触发远程编译（可叠加 patch）
   hub patch <本地.patch>      提交 patch 到同步后端\n  hub cache-get              经独立分支取回二进制到 bin/\n  hub cache-drop             用完即弃：删除独立缓存分支
-  hub build-readout          读远端编译缓存读数\n  hub pack <输出.zip>         重新打自包含包\n\
+  hub build-readout          读远端编译缓存读数
+  hub shell [名]             开值守会话（默认 dev）
+  hub run <命令> [cwd]        经值守 runner 跑短命令
+  hub shell-drop [名]         删会话分支\n  hub pack <输出.zip>         重新打自包含包\n\
 环境: HUB_ROOT / HUB_TOKEN / HUB_REPO / HUB_AGENT");
 }
 
@@ -494,6 +601,9 @@ fn main() {
         Some("cache-get") => cache_get(),
         Some("cache-drop") => cache_drop(),
         Some("build-readout") => build_readout(),
+        Some("shell") => shell_open(a.get(1).map(|s| s.as_str()).unwrap_or("")),
+        Some("run") => shell_run(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or(".")),
+        Some("shell-drop") => shell_drop(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("pack") => pack(a.get(1).map(|s| s.as_str()).unwrap_or("hub.zip")),
         Some(_) => usage(),
     }
