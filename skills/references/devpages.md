@@ -53,3 +53,18 @@ hub cache-drop              # 用完即弃
 
 ## 边界
 判定权在第三方检查侧。`peers` 可查阅、`check` 可复算，但都不进主干、不参与判定。缺凭证时命令只打印计划或标 ⚠，不改包、不写状态词。
+
+## patch 叠加（不改上游）
+
+上游仓只读。改动以 `git diff` 文本提交到 `patches/`，`patches/index.json` 记 `base_sha` 与可观察 `marker`。编译步骤 clone 上游 → 核 HEAD 与 `base_sha` → `git apply` → 编译 → 强推独立分支 → `cache-get` → 实跑 → `cache-drop`。
+
+```
+hub patch <本地.patch>                     # 覆盖式提交，带 sha 更新
+hub remote-build zela <patch名>            # inputs.patch
+hub cache-get                              # ELF 准入 + sha12 读数
+hub cache-drop
+```
+
+**基准漂移时显式拒绝**，不静默失效：patch 与上游形状绑在同一根轴上，上游一漂，编译带理由红，需重新生成 patch。这与 spec 的单向性同构：patch 是形状声明，不是历史记录；实现（workflow）对齐它。
+
+替代形态对比：fork 上游（完整历史，但多一个仓、与"不另立仓库"冲突）；overlay 分支镜像 815 份源码（不需要 apply，但搬运重）；单文件 raw 覆盖（最简单，但只适合一个文件、没有可复算的 diff 形状）。patch 叠加是"最小可复算形状"，故为默认通道。
