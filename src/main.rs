@@ -1322,7 +1322,7 @@ fn shell_run(cmd: &str, cwd: &str) {
     let reg = json_str(&t, "work_cache_registry_key");
     if !wh.is_empty() || !wk.is_empty() {
         println!("工作缓存    hit {} / 当前 run 读到 {}", if wh.is_empty() { "-".into() } else { wh },
-            if wk.is_empty() { "-".into() } else { wk });
+            if wk.is_empty() { "-".into() } else { wk.clone() });
     }
     if !reg.is_empty() {
         println!("注册 key    后端 main {}", reg);
@@ -1421,7 +1421,7 @@ fn shell_which() {
             println!("last_nonce  {}", json_str(&t, "nonce"));
             println!("心跳形状    {}", json_str(&t, "schema"));
             let reason = json_str(&t, "reason");
-            println!("值守状态    {}", if reason.is_empty() { "idle（旧形状）".into() } else { reason });
+            println!("值守状态    {}", if reason.is_empty() { "idle（旧形状）".into() } else { reason.clone() });
             if reason.starts_with("busy") { println!("ℹ 忙中有心跳续期；不要 cancel，命令仍在执行"); }
         },
         None => {
