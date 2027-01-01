@@ -9,6 +9,10 @@ edition = "2021"
 name = "loom"
 path = "main.rs"
 
+[[bin]]
+name = "loom-watch"
+path = "watch.rs"
+
 [profile.release]
 opt-level = 2
 strip = true
