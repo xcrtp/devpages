@@ -160,7 +160,8 @@ fn api(method: &str, path: &str, body: Option<&str>) -> (u16, String, String) {
     let accept = "Accept: application/vnd.github+json".to_string();
     let ua = "User-Agent: loom-watch".to_string();
     let ct = "Content-Type: application/json".to_string();
-    let mut ex = vec![auth.as_str(), accept.as_str(), ua.as_str()];
+    let cc = "Cache-Control: no-cache".to_string();
+    let mut ex = vec![auth.as_str(), accept.as_str(), ua.as_str(), cc.as_str()];
     if body.is_some() { ex.push(ct.as_str()); }
     let url = format!("https://api.github.com/repos/{}/{}", repo, path);
     curl(method, &url, body, &ex, if body.is_some() { 120 } else { 20 })
@@ -190,7 +191,7 @@ fn put_bytes(path: &str, raw: &[u8]) -> bool {
     let clean = format!("contents/{}", path);
     for attempt in 0..5 {
         // 先确定文件状态：GET 失败或 200 却无 sha，都不得进 PUT（否则必吃 422）。
-        let g = api("GET", &format!("{}&n={}", refq(path), nanos()), None);
+        let g = api("GET", &refq(path), None);
         if attempt == 0 && g.0 != 200 {
             println!("put {} 前 GET={} body={}", path, g.0, g.1.chars().take(140).collect::<String>());
         }
@@ -227,8 +228,8 @@ fn bootstrap(st: &Shared) {
         ("jobs.json", "{\"schema\":\"hub-jobs/1\",\"count\":0}"),
         ("out.json", "{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"\"}"),
     ] {
-        let (c, gb, _) = api("GET", &format!("{}&n={}", refq(p), nanos()), None);
-        println!("bootstrap GET {} → {} body={}", p, c, gb.chars().take(160).collect::<String>());
+        let (c, gb, _) = api("GET", &refq(p), None);
+        println!("bootstrap GET {} → {} ref={} body={}", p, c, br(), gb.chars().take(120).collect::<String>());
         if c == 404 { put_bytes(p, obj.as_bytes()); }
     }
     let _ = st;
