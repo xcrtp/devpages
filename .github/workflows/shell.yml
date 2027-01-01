@@ -214,7 +214,8 @@ jobs:
               # 409 重试：客户端侧已有，runner 侧缺失会让回执偶发丢失，
               # 而客户端以 nonce 为唯一收敛，就会一直等到上限。
               for attempt in range(4):
-                  code, _, b = req(path + ("?n=" + str(time.time_ns()) if "?" not in path else "&n=" + str(time.time_ns())), method="GET")
+                  # 显式带 ref：req() 对含 "?" 的 path 不再追加 ?ref=BRANCH。
+                  code, _, b = req(path + "?ref=" + BRANCH + "&n=" + str(time.time_ns()), method="GET")
                   body = {"message": "put: shape", "branch": BRANCH,
                           "content": base64.b64encode(raw).decode()}
                   if code == 200: body["sha"] = json.loads(b)["sha"]
