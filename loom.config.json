@@ -4,5 +4,24 @@
   "agent": "loom",
   "pat_file": ".loom_token",
   "note": "仓库、Agent 与 PAT 路径持久在打包根目录；PAT 实体只随本地包，不进远程",
-  "env_override": "LOOM_REPO / LOOM_AGENT / LOOM_PAT_FILE / LOOM_TOKEN 优先于本文件"
+  "env_override": "LOOM_REPO / LOOM_AGENT / LOOM_PAT_FILE / LOOM_TOKEN 优先于本文件",
+  "workspaces": {
+    "default": "main",
+    "rules": [
+      {
+        "cwd": "src*",
+        "cmd": "cargo *",
+        "workspace": "rust-build"
+      },
+      {
+        "cwd": "/tmp/zela*",
+        "cmd": "bun *",
+        "workspace": "zela-web"
+      },
+      {
+        "cmd": "echo *",
+        "workspace": "scratch"
+      }
+    ]
+  }
 }
