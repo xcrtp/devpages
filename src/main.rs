@@ -1288,6 +1288,14 @@ fn shell_submit(shape: &str) -> Option<String> {
         if !hinted && t0.elapsed().as_secs() >= 25 {
             let (_, why) = hb_state();
             println!("ℹ 命令仍在等待回执（{}）；心跳只作提示，不放弃", why);
+            if let Some(hb) = api_raw(&format!("contents/heartbeat.json?ref={}&n={}", br,
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos()).unwrap_or(0))) {
+                let h = String::from_utf8_lossy(&hb);
+                if json_str(&h, "nonce") == nonce {
+                    println!("ℹ 值守已受理该 nonce（heartbeat 同步）；命令在执行或回执写回中，不放弃");
+                }
+            }
             hinted = true;
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
