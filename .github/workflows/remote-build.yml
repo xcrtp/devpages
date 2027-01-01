@@ -48,12 +48,18 @@ jobs:
           cargo build --release --manifest-path src/Cargo.toml
           cp src/target/release/hub bin/hub-bin
 
-      - name: 拉取并编译 zela
+      # clone 与 apply 提前，让后续 hashFiles 能对真实文件求值。
+      - name: 拉取上游源码
         if: inputs.project == 'zela'
         run: |
           set -e
-          mkdir -p bin
           git clone --depth 1 https://github.com/${{ inputs.source_repo }}.git zela-src
+          echo "上游 HEAD: $(git -C zela-src rev-parse HEAD)"
+
+      - name: 叠加 patch（基准准入）
+        if: inputs.project == 'zela'
+        run: |
+          set -e
           if [ -n "${{ inputs.patch }}" ]; then
             PATCH="patches/${{ inputs.patch }}"
             test -f "$PATCH" || { echo "拒绝：找不到 $PATCH"; exit 1; }
@@ -66,20 +72,41 @@ jobs:
             git -C zela-src apply "$(pwd)/$PATCH"
             git -C zela-src diff --stat
           fi
+
+      # 编译缓存：target/ 整目录。restore-keys 允许部分命中做 cargo 增量。
+      - name: 取回编译缓存
+        id: target-cache
+        if: inputs.project == 'zela'
+        uses: actions/cache@v4
+        with:
+          path: zela-src/target
+          key: zela-target-${{ inputs.target }}-${{ hashFiles('zela-src/Cargo.lock') }}-${{ hashFiles('patches/**') }}
+          restore-keys: |
+            zela-target-${{ inputs.target }}-
+
+      - name: 编译 zela
+        id: compile
+        if: inputs.project == 'zela'
+        run: |
+          set -e
+          mkdir -p bin
+          T0=$(date +%s)
           if [ "${{ inputs.target }}" = "musl" ]; then
             sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
             rustup target add x86_64-unknown-linux-musl
             cargo build --release --manifest-path zela-src/Cargo.toml -p zela-cli --target x86_64-unknown-linux-musl
             BIN=zela-src/target/x86_64-unknown-linux-musl/release/zela
-            strip "$BIN" || true
           else
             cargo build --release --manifest-path zela-src/Cargo.toml -p zela-cli
             BIN=zela-src/target/release/zela
-            strip "$BIN" || true
           fi
+          T1=$(date +%s)
+          echo "compile_seconds=$((T1-T0))" >> "$GITHUB_OUTPUT"
+          echo "编译耗时 $((T1-T0)) 秒"
+          strip "$BIN" || true
           cp "$BIN" bin/zela-bin
+          echo "target 体积: $(du -sh zela-src/target | cut -f1)"
           ls -lh bin/zela-bin
-          file bin/zela-bin
 
       - name: 上传二进制工件
         uses: actions/upload-artifact@v4
@@ -89,7 +116,6 @@ jobs:
           if-no-files-found: error
 
       # 独立分支 + 强推：orphan 提交只含一份二进制，不留历史。
-      # 实体经 api.github.com 读写，绕开工件重定向到 blob 域的出口限制。
       - name: 强推到独立缓存分支
         if: inputs.project == 'zela'
         env:
@@ -109,3 +135,45 @@ jobs:
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
           git push -q --force origin "$CACHE_BRANCH"
           echo "已强推 $CACHE_BRANCH（单 blob，orphan）"
+
+      # 读数交回 hub：覆盖式形状，不写沿革与状态词。
+      - name: 写构建读数
+        if: inputs.project == 'zela'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_HIT: ${{ steps.target-cache.outputs.cache-hit }}
+          CACHE_MATCHED: ${{ steps.target-cache.outputs.cache-matched-key }}
+          COMPILE_SECS: ${{ steps.compile.outputs.compile_seconds }}
+          CACHE_KEY: zela-target-${{ inputs.target }}-${{ hashFiles('zela-src/Cargo.lock') }}-${{ hashFiles('patches/**') }}
+        run: |
+          set -e
+          python3 - <<'PY'
+          import json, os, subprocess
+          d = {
+            "schema": "hub-build-readout/1",
+            "run": os.environ["GITHUB_RUN_ID"],
+            "target": "${{ inputs.target }}",
+            "patch": "${{ inputs.patch }}",
+            "cache_hit": os.environ.get("CACHE_HIT", ""),
+            "cache_matched_key": os.environ.get("CACHE_MATCHED", ""),
+            "cache_key": os.environ.get("CACHE_KEY", ""),
+            "compile_seconds": int(os.environ.get("COMPILE_SECS") or 0),
+            "bin_sha12": subprocess.check_output(
+                ["bash","-c","sha256sum bin/zela-bin | cut -c1-12"],text=True).strip(),
+            "target_size": subprocess.check_output(
+                ["bash","-c","du -sh zela-src/target | cut -f1"],text=True).strip(),
+          }
+          open("readout.json","w").write(json.dumps(d, ensure_ascii=False, indent=2))
+          print(json.dumps(d, ensure_ascii=False, indent=2))
+          PY
+          SHA=$(gh api "repos/${{ github.repository }}/contents/build-readout.json?ref=main" \
+               --jq .sha 2>/dev/null || true)
+          CONTENT=$(base64 -w0 readout.json)
+          if [ -n "$SHA" ]; then
+            gh api -X PUT "repos/${{ github.repository }}/contents/build-readout.json" \
+              -f message="readout: 编译缓存" -f content="$CONTENT" -f branch=main -f sha="$SHA" >/dev/null
+          else
+            gh api -X PUT "repos/${{ github.repository }}/contents/build-readout.json" \
+              -f message="readout: 编译缓存" -f content="$CONTENT" -f branch=main >/dev/null
+          fi
+          echo "读数已写入 build-readout.json"

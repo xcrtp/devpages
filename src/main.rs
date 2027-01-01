@@ -424,6 +424,26 @@ fn cache_drop() {
     }
 }
 
+/// 读取远端编译读数（覆盖式形状，经 api.github.com raw）。
+fn build_readout() {
+    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    let Some(bytes) = api_raw("contents/build-readout.json?ref=main") else {
+        println!("❌ 后端还没有读数；先 hub remote-build zela"); return;
+    };
+    let s = String::from_utf8_lossy(&bytes);
+    let hit = json_str(&s, "cache_hit");
+    println!("## hub build-readout — 编译缓存读数（{}）\n", repo());
+    println!("run              {}", json_str(&s, "run"));
+    println!("target / patch   {} / {}", json_str(&s, "target"), json_str(&s, "patch"));
+    println!("cache_hit        {}", if hit == "true" { "✅ 精确命中" } else if hit.is_empty() { "—" } else { "❌ 未命中（冷编译或仅部分回退）" });
+    println!("matched_key      {}", json_str(&s, "cache_matched_key"));
+    println!("cache_key        {}", json_str(&s, "cache_key"));
+    println!("compile_seconds  {} 秒", json_str(&s, "compile_seconds"));
+    println!("target_size      {}", json_str(&s, "target_size"));
+    println!("bin_sha12        {}", json_str(&s, "bin_sha12"));
+    println!("\n判据: 同 key 连跑两次，第二次 cache_hit=true 且 compile_seconds 显著下降、bin_sha12 不变。");
+}
+
 fn pack(out: &str) {
     let r = root();
     let parent = r.parent().unwrap_or(Path::new("."));
@@ -439,7 +459,8 @@ fn pack(out: &str) {
 fn usage() {
     println!("hub — 自包含包管理器\n\
 用法:\n  hub brief                 会话开场最小上下文\n  hub context <zela|tela>    项目上下文回复\n  hub skill [名]             渐进式披露（无参列索引）\n  hub status                 包完整性读数（sha 前 12 位）\n  hub doctor                 环境、子模块与同步后端复核\n  hub peers                  Agent 形状只读发现\n  hub branch <名>            建立隔离远程分支\n  hub sync [分支]            提交形状声明做 Agent 交流\n  hub remote-build <项目> [patch]  触发远程编译（可叠加 patch）
-  hub patch <本地.patch>      提交 patch 到同步后端\n  hub cache-get              经独立分支取回二进制到 bin/\n  hub cache-drop             用完即弃：删除独立缓存分支\n  hub pack <输出.zip>         重新打自包含包\n\
+  hub patch <本地.patch>      提交 patch 到同步后端\n  hub cache-get              经独立分支取回二进制到 bin/\n  hub cache-drop             用完即弃：删除独立缓存分支
+  hub build-readout          读远端编译缓存读数\n  hub pack <输出.zip>         重新打自包含包\n\
 环境: HUB_ROOT / HUB_TOKEN / HUB_REPO / HUB_AGENT");
 }
 
@@ -458,6 +479,7 @@ fn main() {
         Some("patch") => patch_submit(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("cache-get") => cache_get(),
         Some("cache-drop") => cache_drop(),
+        Some("build-readout") => build_readout(),
         Some("pack") => pack(a.get(1).map(|s| s.as_str()).unwrap_or("hub.zip")),
         Some(_) => usage(),
     }
