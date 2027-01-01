@@ -109,7 +109,7 @@ jobs:
       - name: 记录工作缓存读数
         if: steps.work-cache.outputs.count != '0'
         run: |
-          echo "${{ steps['work-restore'].outputs['cache-hit'] }}" > /tmp/work-cache-hit
+          echo "${{ steps['work-restore'].outputs['cache-hit'] || 'false' }}" > /tmp/work-cache-hit
           echo "${{ steps['work-restore'].outputs['cache-matched-key'] }}" > /tmp/work-cache-matched
 
       - name: 执行恢复命令
@@ -167,7 +167,8 @@ jobs:
               try: return open(p).read().strip()
               except Exception: return ""
           WORK_CACHE_HIT = slurp("/tmp/work-cache-hit")
-          WORK_CACHE_KEY = slurp("/tmp/work-cache-matched") or slurp("/tmp/work-cache-key")
+          WORK_CACHE_KEY = slurp("/tmp/work-cache-matched")  # 实际命中的完整 key；空 = 未命中
+          # 注册 key 单独给，不与命中 key 混同，落盘时机才可见。
           WORK_CACHE_REGISTRY = slurp("/tmp/work-cache-key")
           # 心跳与命令执行解耦：独立线程续期，busy 不再是失联。
           BUSY = {"reason": "idle", "nonce": ""}
