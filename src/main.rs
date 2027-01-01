@@ -278,6 +278,23 @@ fn json_str(s: &str, key: &str) -> String {
     let Some(q) = rest.find('"') else { return String::new() };
     take_escaped(&rest[q+1..])
 }
+
+/// 取字符串数组（元素不含内嵌引号；注册路径与恢复命令足够用）。
+fn json_arr(s: &str, key: &str) -> Vec<String> {
+    let pat = format!("\"{}\"", key);
+    let Some(p) = s.find(&pat) else { return vec![] };
+    let rest = &s[p + pat.len()..];
+    let Some(a) = rest.find('[') else { return vec![] };
+    let Some(b) = rest[a + 1..].find(']') else { return vec![] };
+    let inner = &rest[a + 1..a + 1 + b];
+    let mut out = vec![]; let mut q = inner.split('"'); q.next();
+    while let Some(x) = q.next() {
+        if !x.trim().is_empty() { out.push(x.replace("\\\"", "\"").replace("\\n", "\n")); }
+        q.next();
+    }
+    out
+}
+
 /// 取标量：字符串或裸数字/布尔，不像 json_str 那样跳过数字误取下一个字段。
 fn json_scalar(s: &str, key: &str) -> String {
     let pat = format!("\"{}\"", key);
@@ -465,7 +482,7 @@ fn skeleton(repo_v: &str, agent_v: &str) -> Vec<(&'static str, String)> {
         ("bin/project.json", String::new()),
         ("bin/runtime.json", "{\n  \"schema\": \"hub-runtime/1\",\n  \"count\": 0,\n  \"topic\": \"\",\n  \"access\": \"\"\n}\n".into()),
         ("bin/shell.json", "{\n  \"schema\": \"hub-shell/1\",\n  \"session\": \"dev\",\n  \"branch\": \"shell/dev\",\n  \"poll_ms\": 300,\n  \"note\": \"命令经 cmd.json/out.json 往返；__put 特殊命令回传文件。\"\n}\n".into()),
-        ("checks/shapes.json", "{\n  \"schema\": \"hub-shapes/1\",\n  \"note\": \"由第三方检查侧复算，二进制只呈现。\",\n  \"loom.config.json\": \"repository / agent / pat_file\",\n  \"template.json\": \"schema, name, source, files(path, role, sha)\"\n}\n".into()),
+        ("checks/shapes.json", "{\n  \"schema\": \"hub-shapes/1\",\n  \"note\": \"由第三方检查侧复算，二进制只呈现。\",\n  \"loom.config.json\": \"repository / agent / pat_file\",\n  \"template.json\": \"schema, name, source, files(path, role, sha)\",\n  \"bin/work-cache.json\": \"schema, paths, setup（显式注册，不隐式扫描）\"\n}\n".into()),
         (".gitignore", "src/target/\n.loom_token\n".into()),
     ]
 }
@@ -1177,10 +1194,30 @@ fn shell_nonce(seed: &str) -> String {
 }
 
 /// 提交命令形状到会话分支，等到同 nonce 的读数。命令与回传共用这一条通道。
+/// 心跳新鲜度准入：不新鲜就带理由拒收，绝不提交命令后傻等 180s。
+fn hb_state() -> (bool, String) {
+    let br = shell_branch(&session());
+    let Some(b) = api_raw(&format!("contents/heartbeat.json?ref={}", br)) else {
+        return (false, "无心跳形状（会话未启动或已空闲退出）".into());
+    };
+    let t = String::from_utf8_lossy(&b).into_owned();
+    let at = json_str(&t, "at");
+    match iso_epoch(&at).map(|x| now_epoch().saturating_sub(x)) {
+        Some(a) if a <= 15 => (true, format!("心跳 {}s 前", a)),
+        Some(a) => (false, format!("心跳已停 {}s，值守可能已退出", a)),
+        None => (false, format!("心跳时间不可解析: {}", at)),
+    }
+}
+
 fn shell_submit(shape: &str) -> Option<String> {
     let br = shell_branch(&session());
+    let (fresh, why) = hb_state();
+    if !fresh {
+        println!("❌ 值守不在线（{}）；不提交、不傻等。先 loom shell {} 或 loom which 复核", why, session());
+        return None;
+    }
     let nonce = json_str(shape, "nonce");
-    // contents API 在刚 PUT 过后可能短暂返回旧 sha，带 cache-buster + 409 重试。
+    // contents API 在刚 PUT 过后可能短暂返回旧 sha，带 cache-bit + 409 重试。
     let mut committed = false;
     for attempt in 0..4 {
         let bust = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
@@ -1202,13 +1239,21 @@ fn shell_submit(shape: &str) -> Option<String> {
     }
     if !committed { println!("❌ 提交命令失败：cmd.json 形状被并发改写（重试 4 次仍 409）"); return None; }
     let path = format!("contents/out.json?ref={}", br);
+    let mut rounds = 0u32;
     for _ in 0..900 {
         if let Some(b) = api_raw(&path) {
             let t = String::from_utf8_lossy(&b).into_owned();
             if json_str(&t, "nonce") == nonce { return Some(t); }
         }
+        rounds += 1;
+        // 每 2s 复核一次心跳：值守意外挂掉就早退，不等满 180s。
+        if rounds % 10 == 0 {
+            let (ok, why) = hb_state();
+            if !ok { println!("❌ 值守在命令期间失联（{}）；停止等待", why); return None; }
+        }
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
+    println!("❌ 回执超时 180s（值守可能在长命令中）");
     None
 }
 
@@ -1228,7 +1273,7 @@ fn shell_run(cmd: &str, cwd: &str) {
     let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"{}\",\"cwd\":\"{}\",\"timeout\":900}}",
         nonce, esc(cmd), esc(cwd));
     let t0 = std::time::Instant::now();
-    let Some(t) = shell_submit(&shape) else { println!("❌ 值守未在 180s 内回执（会话未启动或已空闲退出）"); return; };
+    let Some(t) = shell_submit(&shape) else { println!("❌ 命令未回执（见上方理由）"); return; };
     println!("## loom run — {}（{}）\n", cmd, br);
     println!("exit_code   {}", json_scalar(&t, "exit_code"));
     println!("elapsed_ms  {}（runner 内）", json_scalar(&t, "elapsed_ms"));
@@ -1868,6 +1913,85 @@ fn lrun(cmd: &str, cwd: &str) {
 }
 
 /// rrun：明确走远端值守。不做自动分发。
+
+// ── 工作缓存注册：指定一批工作目录，runner 重启时自动恢复 ──────────────
+// 覆盖式形状，显式注册、不隐式扫描；判定与保存仍由外部 actions/cache 完成。
+
+fn wc_path() -> PathBuf { root().join("bin/work-cache.json") }
+fn wc_load() -> (Vec<String>, Vec<String>) {
+    let s = fs::read_to_string(wc_path()).unwrap_or_default();
+    (json_arr(&s, "paths"), json_arr(&s, "setup"))
+}
+fn wc_text(paths: &[String], setups: &[String]) -> String {
+    let arr = |v: &[String]| v.iter().map(|x| format!("    \"{}\"", esc(x))).collect::<Vec<_>>().join(",\n");
+    format!("{{\n  \"schema\": \"hub-work-cache/1\",\n  \"note\": \"注册值守 runner 重启时自动恢复的工作缓存；显式注册，不隐式扫描\",\n  \"paths\": [\n{}\n  ],\n  \"setup\": [\n{}\n  ]\n}}\n",
+        arr(paths), arr(setups))
+}
+/// 覆盖式提交到后端 main：runner checkout 时读的就是这份形状。
+fn wc_push(txt: &str) -> bool {
+    if token().is_empty() { println!("⚠ 缺凭证，未推远端"); return false; }
+    let existing = api("GET", "contents/bin/work-cache.json?ref=main", None)
+        .map(|x| json_str(&x, "sha")).unwrap_or_default();
+    let extra = if existing.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", existing) };
+    let body = format!("{{\"message\":\"shape: work-cache\",\"content\":\"{}\",\"branch\":\"main\"{}}}",
+        b64_encode(txt.as_bytes()), extra);
+    match api("PUT", "contents/bin/work-cache.json", Some(&body)) {
+        Some(x) if x.contains("\"content\"") => true,
+        Some(x) => { println!("推送失败: {}", x.trim()); false },
+        None => false,
+    }
+}
+fn work_cache_cmd(a: &[String]) {
+    let sub = a.first().map(|s| s.as_str()).unwrap_or("show");
+    let (mut paths, mut setups) = wc_load();
+    let mut changed = false;
+    match sub {
+        "add" => {
+            let p = a.get(1).map(|s| s.as_str()).unwrap_or("");
+            if p.is_empty() || p.contains("..") { println!("用法: loom work-cache add <路径>（禁止 ..）"); return; }
+            if paths.contains(&p.to_string()) { println!("已在注册中: {}", p); return; }
+            paths.push(p.to_string()); changed = true;
+        },
+        "setup" => {
+            let c = a.get(1).map(|s| s.as_str()).unwrap_or("");
+            if c.is_empty() { println!("用法: loom work-cache setup \"<恢复后命令>\""); return; }
+            if setups.contains(&c.to_string()) { println!("已在注册中: {}", c); return; }
+            setups.push(c.to_string()); changed = true;
+        },
+        "del" => {
+            let v = a.get(1).map(|s| s.as_str()).unwrap_or("");
+            let p0 = paths.len(); let s0 = setups.len();
+            paths.retain(|x| x != v); setups.retain(|x| x != v);
+            if paths.len()==p0 && setups.len()==s0 { println!("未找到注册项: {}", v); return; }
+            changed = true;
+        },
+        "show" | "push" => {},
+        _ => { println!("用法: loom work-cache [show|add <路径>|setup \"<命令>\"|del <值>|push]"); return; }
+    }
+    let txt = wc_text(&paths, &setups);
+    if changed || sub == "push" {
+        let _ = fs::write(wc_path(), &txt);
+        println!("推送        {}", if wc_push(&txt) { "✅ 已覆盖式提交到后端 main" } else { "❌ 失败" });
+    }
+    println!("## loom work-cache — 工作缓存注册（覆盖式）\n");
+    println!("形状        bin/work-cache.json / sha12 {}", hex6(txt.as_bytes()));
+    println!("路径        {} 条", paths.len());
+    for p in &paths { println!("  {}", p); }
+    println!("恢复命令    {} 条", setups.len());
+    for c in &setups { println!("  {}", c); }
+    println!("\nrunner 启动时按此形状 restore，job 正常结束时由 actions/cache post-save；cancel 不保存。");
+}
+
+/// 让值守正常退出（触发 actions/cache 的 post-save），不做 cancel。
+fn shell_quit() -> bool {
+    if token().is_empty() { return false; }
+    let (fresh, _) = hb_state();
+    if !fresh { return false; }
+    let nonce = shell_nonce("quit");
+    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":900,\"quit\":true}}", nonce);
+    shell_submit(&shape).is_some()
+}
+
 fn rrun(cmd: &str, cwd: &str) {
     if cmd.is_empty() { println!("用法: loom rrun <命令> [cwd]"); return; }
     counted_bump();
@@ -1881,10 +2005,19 @@ fn shell_drop(s: &str) {
     let br = shell_branch(s);
     let cfg = read("bin/shell.json");
     if s == session() {
+        // 先让值守正常退出：job 成功结束才触发 actions/cache 的 post-save，cancel 不保存。
+        if shell_quit() { println!("✅ 值守正常退出，工作缓存将由 post-save 落盘"); }
+        else { println!("⚠ 值守不在线，跳过正常退出（缓存可能未保存）"); }
         let rid = json_str(&cfg, "run_id");
         if !rid.is_empty() {
+            for _ in 0..15 {
+                let st = api("GET", &format!("actions/runs/{}", rid), None)
+                    .map(|x| json_str(&x, "status")).unwrap_or_default();
+                if st == "completed" { println!("✅ 值守 run {} 已结束", rid); break; }
+                std::thread::sleep(std::time::Duration::from_millis(2000));
+            }
             match api("POST", &format!("actions/runs/{}/cancel", rid), None) {
-                Some(x) if x.trim().is_empty() || x.trim() == "{}" => println!("✅ 已 cancel 值守 run {}", rid),
+                Some(x) if x.trim().is_empty() || x.trim() == "{}" => println!("✅ cancel 兜底 {}", rid),
                 Some(x) => println!("cancel 返回: {}", x.trim()),
                 None => println!("⚠ cancel 未确认（run 可能已结束）"),
             }
@@ -1961,6 +2094,7 @@ fn usage() {
     loom clone <url> [目录]     远端仓库克隆 + 设当前项目\n\
     loom send <本地> [远端路径]  上传文件（单片/自动分片/分支，自动选档）\n\
     loom git <status|push|pull|clone>  本地 Git 仓 ↔ 远程仓拓扑同步\n\
+    loom work-cache [show|add|setup|del|push]  注册 runner 重启恢复的工作缓存\n\
     loom lrun <命令> [cwd]       本地执行（计数埋点）\n\
     loom rrun <命令> [cwd]       远端值守执行（计数埋点）\n\
     loom run <命令> [cwd]        归位别名：同 rrun\n\
@@ -2015,6 +2149,7 @@ fn main() {
         Some("cache-drop") => cache_drop(),
         Some("build-readout") => build_readout(),
         Some("which") => shell_which(),
+        Some("work-cache") => work_cache_cmd(&a[1..]),
         Some("check") => loom_check(),
         Some("git") => git_cmd(&a[1..]),
         Some("send") => shell_send(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or("")),
