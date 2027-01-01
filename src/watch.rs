@@ -178,7 +178,8 @@ fn hdr(h: &str, key: &str) -> String {
     String::new()
 }
 fn br() -> String { format!("shell/{}", v("SESSION")) }
-fn refq(path: &str) -> String { format!("{}?ref={}", path, br()) }
+/// contents API 路径：必须带 contents/ 前缀，否则 GET 落到 /repos/<repo>/<file> 返回 404。
+fn refq(path: &str) -> String { format!("contents/{}?ref={}", path, br()) }
 
 /// 会话形状 PUT：URL 不带 ?ref=，分支只由 body 的 branch 给出。
 /// 形状不存在（404）不是错误，是"尚未自举"；与 409 / 5xx 一样重试。
@@ -191,9 +192,6 @@ fn put_bytes(path: &str, raw: &[u8]) -> bool {
     for attempt in 0..5 {
         // 先确定文件状态：GET 失败或 200 却无 sha，都不得进 PUT（否则必吃 422）。
         let g = api("GET", &refq(path), None);
-        if attempt == 0 && g.0 != 200 {
-            println!("put {} 前 GET={} body={}", path, g.0, g.1.chars().take(140).collect::<String>());
-        }
         if g.0 != 200 && g.0 != 404 {
             log_throttle(&format!("get:{}", path), &format!("put {} 前 GET 异常 {}，稍后重试", path, g.0));
             thread::sleep(Duration::from_millis(500 * (attempt + 1))); continue;
@@ -227,12 +225,8 @@ fn bootstrap(st: &Shared) {
         ("jobs.json", "{\"schema\":\"hub-jobs/1\",\"count\":0}"),
         ("out.json", "{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"\"}"),
     ] {
-        let (c, gb, _) = api("GET", &refq(p), None);
-        let url = format!("https://api.github.com/repos/{}/{}", v("REPO"), refq(p));
-        let plain = curl("GET", &url, None, &[format!("Authorization: Bearer {}", v("GH_TOKEN")).as_str(),
-            "Accept: application/vnd.github+json"], 20);
-        println!("bootstrap GET {} → {} / plain {} url={} body={} plainbody={}", p, c, plain.0, url,
-            gb.chars().take(80).collect::<String>(), plain.1.chars().take(80).collect::<String>());
+        let (c, _, _) = api("GET", &refq(p), None);
+        println!("bootstrap GET {} → {}（{}）", p, c, refq(p));
         if c == 404 { put_bytes(p, obj.as_bytes()); }
     }
     let _ = st;
@@ -632,8 +626,9 @@ mod tests {
     }
     #[test] fn refq_拼接与_url_形状() {
         let q = refq("cmd.json");
-        assert!(q.starts_with("contents/cmd.json?ref="));
+        assert!(q.starts_with("contents/cmd.json?ref="), "实际: {}", q);
         assert!(q.ends_with("shell/dev") || q.contains("shell/"));
+        assert!(!q.matches("contents/").count() > 1);
         let url = format!("https://api.github.com/repos/{}/{}", "xcrtp/devpages", q);
         assert!(url.contains("/contents/cmd.json?ref="));
     }
