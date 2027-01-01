@@ -121,16 +121,19 @@ hub run '__put zela-bin'                  # 特殊命令：告诉值守回传
 hub get <远端文件> [本地名]               # 同形状的人用入口
 ```
 
-**形状**：`cmd.json` 多一个 `put` 字段即成为特殊命令；值守看到它就不执行 shell（`cmd` 为空），改为读文件、把原始字节 base64 写到会话分支的 `file` 路径，`out.json` 回执带 `put_name` / `put_size` / `put_sha12` / `put_written`。hub 收到同 nonce 回执后，经 `contents/raw` 读回 `file`，比对 sha12 不符就带理由拒收，一致才落到 `bin/`。
+**形状**：`cmd.json` 多一个 `put` 字段即成为特殊命令；值守看到它就不执行 shell（`cmd` 为空），改为读文件并回传，`out.json` 回执带 `put_name` / `put_size` / `put_sha12` / `put_written` / `put_via`。按体积分流：≤1 MiB 走会话分支 `file`（base64 承载）；更大走 `cache/<session>` 的 orphan 强推，回执带 `put_branch`。hub 收到同 nonce 回执后按 `put_via` 选路径，经 `contents/raw` 读回，比对 sha12 不符就带理由拒收，一致才落到 `bin/`，并回收大文件的独立分支。
 
 ```
 cmd.json   { nonce, cmd: "", put: "zela-bin", timeout: 900 }
-file       原始字节（base64 承载）
-out.json   { nonce, exit_code, put_size, put_sha12, put_written }
+file       小文件原始字节（base64 承载）
+cache/<s>  大文件单 blob（orphan 强推）
+out.json   { nonce, exit_code, put_size, put_sha12, put_written, put_via, put_branch }
 ```
 
-**判据**：回执 `exit_code=0`、`put_sha12` 与读回字节一致、本地落地体积等于 `put_size`。通道仍是 `api.github.com`，不经过工件 blob 域；`cmd.json` / `file` / `out.json` 都是覆盖式形状，会话分支用完由 `hub shell-drop` 回收。
+**判据**：回执 `exit_code=0`、`put_written=true`、`put_sha12` 与读回字节一致、本地落地体积等于 `put_size`。第一次试过把 45 MiB 二进制直接塞 contents 的 base64 承载，PUT 失败（`put_written=false`），hub 当时读到旧 `file` 形状而 sha12 不符——因此既有准入检查 `put_written`，也有 sha12 比对，不会把旧形状当新产物。通道仍是 `api.github.com`，不经过工件 blob 域。
+
+**实测**：小文件 258 字节往返约 5.9 秒；45 MiB 静态二进制走 orphan 强推往返约 13 秒、落地 sha12 `978fdb952e33`、`[PATCHED-BY-HUB-2]` 可跑；值守内短命令往返约 3.6 秒。
 
 **包形状**：`bin/zela-bin` 不随包。需要本地副本才 `hub get zela-bin`；日常跑命令用 `hub run './zela-bin ...'`，二进制留在 runner 上。`cache-get` 归位为 `hub get zela-bin` 的别名；独立分支与 `cache-drop` 仅在备用通道触发过时才有用。
 
-**边界**：回传大文件走 contents API 的 base64 承载，单文件实用上限约 75 MiB；当前 zela 静态二进制 45 MiB 在限内。超过就改走独立分支强推，不再塞进 contents。
+**边界**：回传大文件走独立分支强推，不再受 contents API 的 base64 承载限制；分支读完即回收。若文件远超 git 单 blob 100 MiB 上限，需分块或改自托管通道。
