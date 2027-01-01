@@ -555,8 +555,17 @@ fn shell_get(remote: &str, local: &str) {
         println!("❌ 值守拒绝回传: {}", json_str(&t, "put_error"));
         return;
     }
-    let Some(bytes) = api_raw(&format!("contents/file?ref={}", br)) else {
-        println!("❌ 取不到 {} 上的 file 形状", br); return;
+    if json_scalar(&t, "put_written") != "true" {
+        println!("❌ 值守回传写入失败（put_written=false），不读旧形状");
+        return;
+    }
+    let via = json_str(&t, "put_via");
+    let put_branch = json_str(&t, "put_branch");
+    let read_path = if via == "branch" {
+        format!("contents/{}?ref={}", json_str(&t, "put_name"), put_branch)
+    } else { format!("contents/file?ref={}", br) };
+    let Some(bytes) = api_raw(&read_path) else {
+        println!("❌ 取不到回传形状: {}", read_path); return;
     };
     let got = hex6(&bytes);
     let expect = json_str(&t, "put_sha12");
@@ -575,11 +584,19 @@ fn shell_get(remote: &str, local: &str) {
         else if bytes.starts_with(b"{") || bytes.starts_with(b"[") { "json/文本" }
         else { "字节流" };
     println!("## hub get — {}（{}）\n", remote, br);
-    println!("通道      值守 put → 会话分支 file → api.github.com contents/raw");
+    println!("通道      值守 put → {} → api.github.com contents/raw",
+        if via == "branch" { format!("独立分支 {}", put_branch) } else { "会话分支 file".into() });
     println!("形状      {} / {} 字节 / sha12 {}", magic, bytes.len(), got);
     println!("读数      put_sha12 {} / put_size {}", expect, json_scalar(&t, "put_size"));
     println!("落地      {}", dst.display());
     println!("往返      {} ms", t0.elapsed().as_millis());
+    // 用完即弃：大文件的独立分支读完即回收，不留历史。
+    if via == "branch" && !put_branch.is_empty() {
+        match api("DELETE", &format!("git/refs/heads/{}", put_branch), None) {
+            Some(x) if x.trim().is_empty() => println!("回收      {} 已删", put_branch),
+            _ => println!("回收      {} 未删（可 hub shell-drop 兜底）", put_branch),
+        }
+    }
 }
 
 fn shell_drop(s: &str) {

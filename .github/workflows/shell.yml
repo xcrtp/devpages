@@ -115,8 +115,31 @@ jobs:
               body = {"message": "put: shape", "branch": BRANCH,
                       "content": base64.b64encode(raw).decode()}
               if code == 200: body["sha"] = json.loads(b)["sha"]
-              c, _, _ = req(path, method="PUT", body=body, long=True)
+              c, _, r = req(path, method="PUT", body=body, long=True)
+              if c not in (200, 201): print("put_bytes 失败", c, r[:200], flush=True)
               return c == 200 or c == 201
+
+          # 大文件不塞 contents API 的 base64 承载，改走已实证的 orphan 强推。
+          def put_via_branch(raw, name):
+              import tempfile
+              br = "cache/" + os.environ["SESSION"]
+              d = tempfile.mkdtemp()
+              open(os.path.join(d, name), "wb").write(raw)
+              env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+              def g(*a): return subprocess.run(["git"] + list(a), cwd=d, env=env,
+                                               capture_output=True, text=True)
+              g("init", "-q")
+              g("config", "user.name", "github-actions[bot]")
+              g("config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
+              g("checkout", "-q", "--orphan", br)
+              g("add", name)
+              r = g("commit", "-q", "-m", "put: " + name)
+              if r.returncode: print("commit 失败", r.stderr[:200], flush=True); return False, br
+              g("remote", "add", "origin",
+                "https://x-access-token:" + TOKEN + "@github.com/" + os.environ["REPO"] + ".git")
+              r = g("push", "-q", "--force", "origin", br)
+              if r.returncode: print("push 失败", r.stderr[:200], flush=True); return False, br
+              return True, br
 
           etag, last_nonce, deadline = "", "", time.time() + IDLE
           print(f"值守启动: {BRANCH} poll={POLL}s idle={IDLE}s", flush=True)
@@ -152,13 +175,20 @@ jobs:
                           if os.path.isfile(fp):
                               raw = open(fp, "rb").read()
                               import hashlib
-                              ok_put = put_bytes("file", raw)
+                              if len(raw) <= 1024 * 1024:
+                                  ok_put = put_bytes("file", raw)
+                                  rd["put_via"] = "contents"
+                              else:
+                                  ok_put, put_br = put_via_branch(raw, os.path.basename(put))
+                                  rd["put_via"] = "branch"
+                                  rd["put_branch"] = put_br
                               rd["put_name"] = os.path.basename(put)
                               rd["put_size"] = len(raw)
                               rd["put_sha12"] = hashlib.sha256(raw).hexdigest()[:12]
                               rd["put_written"] = ok_put
+                              if not ok_put: rc = 2; rd["exit_code"] = 2
                               rd["elapsed_ms"] = int((time.time()-t0)*1000)
-                              print(f"回传 {rd['put_name']} {len(raw)} 字节 写回={ok_put}", flush=True)
+                              print(f"回传 {rd['put_name']} {len(raw)} 字节 via {rd['put_via']} 写回={ok_put}", flush=True)
                           else:
                               rc = 2; rd["exit_code"] = rc
                               rd["put_error"] = f"找不到 {fp}"
