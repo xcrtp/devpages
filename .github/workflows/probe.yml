@@ -1,8 +1,0 @@
-# probe
-name: probe
-on: workflow_dispatch
-jobs:
-  n:
-    runs-on: ubuntu-latest
-    steps:
-      - run: echo ok
