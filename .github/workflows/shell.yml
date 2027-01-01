@@ -487,7 +487,7 @@ jobs:
           GATE_SEEN = ""
           def gate_watch():
               # handover 可能晚于本 run 到达（旧 run 让位是异步的），低频补一次门闩。
-              global GATE_SEEN
+              global GATE_SEEN, WAITING_RUN
               if BLOCKED or WAITING_RUN: return
               cur, _ = get_shape("handover.json")
               if not cur: return
