@@ -184,3 +184,16 @@ out.json   { nonce, exit_code, put_size, put_sha12, put_written, put_via, put_br
 **可复算**：改回后 `strip ./zela-bin`，`bin_sha12` 回到 `978fdb952e33`，`list` 显示 `[PATCHED-BY-HUB-2]`；`[HUB-E2E-TEST]` 版本落地 sha12 `ccba9306fadd` 且可跑。会话恢复基线，本地 `bin/` 不留二进制。
 
 **实测坑**：增量编译产物 `cp` 后若忘了 `strip`，字形等价但 `bin_sha12` 变成 `48fe017c520d`；补一次 `strip`（198 ms）即回到基线。哈希准入能立刻发现这处形状漂移，不会把"功能一样"当成"产物一样"。
+
+## 命令面归位：lrun / rrun / Memory
+
+`hub run` 归位为 `rrun` 的别名，仍计数，不漏埋点。本地与远端由人显式选，**不做自动分发**：
+
+```
+hub lrun <命令> [cwd]     本地执行
+hub rrun <命令> [cwd]     远端值守执行
+```
+
+两条都过同一个会话级计数面（覆盖式 `bin/runtime.json`），每 `brief_every` 次自动插一段 brief；注入发生在本地壳层、命令输出之前，远端 `cmd.json` / `out.json` 一字节不改。Memory 的形状、权重、Topic 关联、LRU、判据声明见 `skills/references/memory.md` 与 `checks/shapes.json`，本份不重复。
+
+**边界**：Memory 只做记录，不参与 hub 拒收、不进主干、不变成下一次准入条件；自动插入的是提醒而非准入。计数易失、新会话归零，brief 防的是会话内漂移。

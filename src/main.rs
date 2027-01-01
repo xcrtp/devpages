@@ -776,7 +776,8 @@ fn hub_check() {
     if decl.is_empty() { println!("❌ 缺 checks/shapes.json"); return; }
     println!("schema      {}", json_str(&decl, "schema"));
     println!("声明面      {}", json_str(&decl, "note"));
-    for k in ["cmd.json", "out.json", "heartbeat.json", "file", "cache_branch"] {
+    for k in ["cmd.json", "out.json", "heartbeat.json", "file", "cache_branch",
+              "memory/index.json", "memory/entries.jsonl", "bin/runtime.json"] {
         let v = json_str(&decl, k);
         if !v.is_empty() { println!("  {:<16} {}", k, v); }
     }
@@ -938,7 +939,8 @@ fn mem_cmd(args: &[String]) {
             let summary = args.get(3).cloned().unwrap_or_default();
             let body = args.get(4).cloned().unwrap_or_default();
             if topic.is_empty() || summary.is_empty() { println!("用法: hub mem add <topic> <status> <summary> [body]"); return; }
-            if !json_str(&idx, "status_enum").contains(&format!("\"{}\"", status)) {
+            let enum_ok = json_str(&idx, "status_enum").split(',').any(|x| x.trim() == status);
+            if !enum_ok {
                 println!("❌ 拒收：状态 {} 不在枚举内（不立法，只按封闭表准入）", status); return;
             }
             let all = mem_entries();
