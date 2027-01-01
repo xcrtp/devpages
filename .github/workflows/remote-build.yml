@@ -21,7 +21,12 @@ on:
       target:
         description: 编译目标（gnu 或 musl 静态）
         required: false
-        default: gnu
+        default: musl
+        type: string
+      patch:
+        description: 叠加的 patch 文件名（在 patches/ 下，空=原样上游）
+        required: false
+        default: ""
         type: string
 
 permissions:
@@ -49,6 +54,18 @@ jobs:
           set -e
           mkdir -p bin
           git clone --depth 1 https://github.com/${{ inputs.source_repo }}.git zela-src
+          if [ -n "${{ inputs.patch }}" ]; then
+            PATCH="patches/${{ inputs.patch }}"
+            test -f "$PATCH" || { echo "拒绝：找不到 $PATCH"; exit 1; }
+            BASE=$(python3 -c "import json;print(json.load(open('patches/index.json'))['base_sha'])")
+            GOT=$(git -C zela-src rev-parse HEAD)
+            if [ "$GOT" != "$BASE" ]; then
+              echo "拒绝：上游 HEAD $GOT 与 patch 基准 $BASE 不符，patch 需重新生成"
+              exit 1
+            fi
+            git -C zela-src apply "$(pwd)/$PATCH"
+            git -C zela-src diff --stat
+          fi
           if [ "${{ inputs.target }}" = "musl" ]; then
             sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
             rustup target add x86_64-unknown-linux-musl

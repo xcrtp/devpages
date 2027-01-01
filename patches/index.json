@@ -1,0 +1,7 @@
+{
+  "schema": "hub-patch-index/1",
+  "patch": "zela-list-tag.patch",
+  "base_sha": "be06d33ccdbe046ce9c98cebf46e39223c391587",
+  "marker": "[PATCHED-BY-HUB]",
+  "note": "patch 与上游基准绑定；基准漂移时编译显式拒绝，不静默失效。"
+}

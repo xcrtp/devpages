@@ -351,12 +351,14 @@ fn sync(branch_name: &str) {
 }
 
 // ── 远程编译与缓存（devpages 为唯一后端）────────────────────────────
-fn remote_build(project: &str) {
+fn remote_build(project: &str, patch: &str) {
     let tk = token();
-    let body = format!("{{\"ref\":\"main\",\"inputs\":{{\"project\":\"{}\"}}}}", project);
+    let inputs = if patch.is_empty() { format!("{{\"project\":\"{}\"}}", project) }
+                 else { format!("{{\"project\":\"{}\",\"patch\":\"{}\"}}", project, patch) };
+    let body = format!("{{\"ref\":\"main\",\"inputs\":{}}}", inputs);
     if tk.is_empty() {
         println!("缺凭证；仅打印计划，不发起请求");
-        println!("计划: POST /repos/{}/actions/workflows/remote-build.yml/dispatches  ref=main  project={}", repo(), project);
+        println!("计划: POST /repos/{}/actions/workflows/remote-build.yml/dispatches  {}", repo(), body);
         return;
     }
     match api("POST", "actions/workflows/remote-build.yml/dispatches", Some(&body)) {
@@ -364,6 +366,26 @@ fn remote_build(project: &str) {
         Some(s) => println!("远端返回: {}", s.trim()),
         None => println!("❌ 触发失败"),
     }
+}
+
+/// 把本地 patch 提交到同步后端的 patches/ 下。
+/// 内容即形状：patch 文本 + index.json 里的 base_sha，不写沿革与状态词。
+fn patch_submit(path: &str) {
+    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    let bytes = match fs::read(path) { Ok(b) => b, Err(_) => { eprintln!("读不到本地 patch: {}", path); return; } };
+    let name = Path::new(path).file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let remote = format!("patches/{}", name);
+    let existing = api("GET", &format!("contents/{}?ref=main", remote), None)
+        .map(|s| json_str(&s, "sha")).unwrap_or_default();
+    let extra = if existing.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", existing) };
+    let body = format!("{{\"message\":\"patch: {}\",\"content\":\"{}\",\"branch\":\"main\"{}}}",
+        name, b64_encode(&bytes), extra);
+    match api("PUT", &format!("contents/{}", remote), Some(&body)) {
+        Some(s) if s.contains("\"content\"") => println!("✅ patch 已提交: {}（{} 字节，sha12 {}）", remote, bytes.len(), hex6(&bytes)),
+        Some(s) => println!("远端返回: {}", s.trim()),
+        None => println!("❌ 提交失败"),
+    }
+    println!("下一步: 核 patches/index.json 的 base_sha，再 hub remote-build zela {}", name);
 }
 
 /// 按 artifact 名 + cache_key 匹配取回，不再是"第一条工件"。
@@ -416,7 +438,8 @@ fn pack(out: &str) {
 
 fn usage() {
     println!("hub — 自包含包管理器\n\
-用法:\n  hub brief                 会话开场最小上下文\n  hub context <zela|tela>    项目上下文回复\n  hub skill [名]             渐进式披露（无参列索引）\n  hub status                 包完整性读数（sha 前 12 位）\n  hub doctor                 环境、子模块与同步后端复核\n  hub peers                  Agent 形状只读发现\n  hub branch <名>            建立隔离远程分支\n  hub sync [分支]            提交形状声明做 Agent 交流\n  hub remote-build <项目>     触发远程编译（不在沙箱编）\n  hub cache-get              经独立分支取回二进制到 bin/\n  hub cache-drop             用完即弃：删除独立缓存分支\n  hub pack <输出.zip>         重新打自包含包\n\
+用法:\n  hub brief                 会话开场最小上下文\n  hub context <zela|tela>    项目上下文回复\n  hub skill [名]             渐进式披露（无参列索引）\n  hub status                 包完整性读数（sha 前 12 位）\n  hub doctor                 环境、子模块与同步后端复核\n  hub peers                  Agent 形状只读发现\n  hub branch <名>            建立隔离远程分支\n  hub sync [分支]            提交形状声明做 Agent 交流\n  hub remote-build <项目> [patch]  触发远程编译（可叠加 patch）
+  hub patch <本地.patch>      提交 patch 到同步后端\n  hub cache-get              经独立分支取回二进制到 bin/\n  hub cache-drop             用完即弃：删除独立缓存分支\n  hub pack <输出.zip>         重新打自包含包\n\
 环境: HUB_ROOT / HUB_TOKEN / HUB_REPO / HUB_AGENT");
 }
 
@@ -431,7 +454,8 @@ fn main() {
         Some("peers") => peers(),
         Some("branch") => branch(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("sync") => sync(a.get(1).map(|s| s.as_str()).unwrap_or("")),
-        Some("remote-build") => remote_build(a.get(1).map(|s| s.as_str()).unwrap_or("zela")),
+        Some("remote-build") => remote_build(a.get(1).map(|s| s.as_str()).unwrap_or("zela"), a.get(2).map(|s| s.as_str()).unwrap_or("")),
+        Some("patch") => patch_submit(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("cache-get") => cache_get(),
         Some("cache-drop") => cache_drop(),
         Some("pack") => pack(a.get(1).map(|s| s.as_str()).unwrap_or("hub.zip")),
