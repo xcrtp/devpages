@@ -1,0 +1,56 @@
+name: remote-build
+
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: 要编译的项目（hub 编管理器自身；zela 拉远端源码）
+        required: true
+        default: hub
+        type: string
+      source_repo:
+        description: zela 源码仓
+        required: false
+        default: xcrtp/zela
+        type: string
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: 取回二进制缓存
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: bin
+          key: ${{ inputs.project }}-bin-${{ hashFiles('src/main.rs', 'src/Cargo.toml') }}
+
+      - name: 编译管理器（缓存未命中）
+        if: steps.cache.outputs.cache-hit != 'true' && inputs.project == 'hub'
+        run: |
+          mkdir -p bin
+          cargo build --release --manifest-path src/Cargo.toml
+          cp src/target/release/hub bin/hub-bin
+
+      - name: 拉取并编译 zela（缓存未命中）
+        if: steps.cache.outputs.cache-hit != 'true' && inputs.project == 'zela'
+        run: |
+          mkdir -p bin
+          git clone --depth 1 https://xcrtp:${{ secrets.ZELA_TOKEN }}@github.com/${{ inputs.source_repo }}.git zela-src
+          cargo build --release --manifest-path zela-src/Cargo.toml -p zela-cli
+          cp zela-src/target/release/zela-cli bin/zela-bin
+
+      - name: 上传二进制工件
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.project }}-bin
+          path: bin/${{ inputs.project }}-bin
+          if-no-files-found: error

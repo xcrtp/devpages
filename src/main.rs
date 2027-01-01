@@ -1,0 +1,417 @@
+//! hub — 自包含包管理器（零依赖，纯 std）。
+//!
+//! 一路二进制，一条命令恢复上下文：会话开始时 `hub brief`，
+//! 需要细节再 `hub skill <名>` / `hub context <项目>`。
+//! devpages 只作同步、agent 发现、远程编译与缓存的传输后端。
+
+use std::env;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+// 输出允许被 head / 管道截断，不因 broken pipe 中断命令。
+macro_rules! println {
+    () => {{ let _ = writeln!(std::io::stdout()); }};
+    ($($arg:tt)*) => {{ let _ = writeln!(std::io::stdout(), $($arg)*); }};
+}
+
+fn root() -> PathBuf {
+    if let Ok(r) = env::var("HUB_ROOT") { return PathBuf::from(r); }
+    env::current_exe().ok().and_then(|p| p.parent().map(|x| x.to_path_buf()))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn read(rel: &str) -> String { fs::read_to_string(root().join(rel)).unwrap_or_default() }
+fn exists(rel: &str) -> bool { root().join(rel).exists() }
+
+fn list_dir(rel: &str, suffix: &str) -> Vec<String> {
+    let mut out: Vec<String> = fs::read_dir(root().join(rel))
+        .map(|it| it.filter_map(|e| e.ok()).filter(|e| e.path().is_file())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(suffix)).collect()).unwrap_or_default();
+    out.sort(); out
+}
+
+// ── SHA-256（判据读数用）────────────────────────────────────────────
+const K: [u32; 64] = [
+    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2,
+];
+
+fn sha256(bytes: &[u8]) -> [u8; 32] {
+    let mut h: [u32; 8] = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
+                           0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    let mut msg = bytes.to_vec();
+    let bit_len = (bytes.len() as u64) * 8;
+    msg.push(0x80);
+    while msg.len() % 64 != 56 { msg.push(0); }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in msg.chunks(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 { w[i] = u32::from_be_bytes(chunk[i*4..i*4+4].try_into().unwrap()); }
+        for i in 16..64 {
+            let s0 = w[i-15].rotate_right(7) ^ w[i-15].rotate_right(18) ^ (w[i-15] >> 3);
+            let s1 = w[i-2].rotate_right(17) ^ w[i-2].rotate_right(19) ^ (w[i-2] >> 10);
+            w[i] = w[i-16].wrapping_add(s0).wrapping_add(w[i-7]).wrapping_add(s1);
+        }
+        let (mut a,mut b,mut c,mut d,mut e,mut f,mut g,mut hh) =
+            (h[0],h[1],h[2],h[3],h[4],h[5],h[6],h[7]);
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh=g; g=f; f=e; e=d.wrapping_add(t1); d=c; c=b; b=a; a=t1.wrapping_add(t2);
+        }
+        for (i,v) in [a,b,c,d,e,f,g,hh].iter().enumerate() { h[i] = h[i].wrapping_add(*v); }
+    }
+    let mut out = [0u8; 32];
+    for (i,v) in h.iter().enumerate() { out[i*4..i*4+4].copy_from_slice(&v.to_be_bytes()); }
+    out
+}
+
+fn hex6(bytes: &[u8]) -> String {
+    sha256(bytes)[..6].iter().map(|x| format!("{:02x}", x)).collect()
+}
+fn sha12(rel: &str) -> String {
+    fs::read(root().join(rel)).map(|b| hex6(&b)).unwrap_or_else(|_| "-".repeat(12))
+}
+fn hex_yes(rel: &str) -> String {
+    if exists(rel) { format!("✅ {}", sha12(rel)) } else { "❌ 缺失".into() }
+}
+
+// ── base64（零依赖，API 内容读写用）──────────────────────────────────
+const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+fn b64_encode(d: &[u8]) -> String {
+    let mut s = String::new();
+    for c in d.chunks(3) {
+        let n = ((c[0] as u32) << 16) | ((c.get(1).copied().unwrap_or(0) as u32) << 8)
+              | (c.get(2).copied().unwrap_or(0) as u32);
+        s.push(B64[((n >> 18) & 63) as usize] as char);
+        s.push(B64[((n >> 12) & 63) as usize] as char);
+        s.push(if c.len() > 1 { B64[((n >> 6) & 63) as usize] as char } else { '=' });
+        s.push(if c.len() > 2 { B64[(n & 63) as usize] as char } else { '=' });
+    }
+    s
+}
+fn b64_decode(s: &str) -> Vec<u8> {
+    let val = |c: u8| -> u32 {
+        match c { b'A'..=b'Z' => (c-b'A') as u32, b'a'..=b'z' => (c-b'a'+26) as u32,
+                  b'0'..=b'9' => (c-b'0'+52) as u32, b'+' => 62, b'/' => 63, _ => 0 }
+    };
+    let clean: Vec<u8> = s.bytes().filter(|c| *c != b'\n' && *c != b'\r' && *c != b' ' && *c != b'"').collect();
+    let mut out = Vec::new();
+    for c in clean.chunks(4) {
+        if c.len() < 2 { break; }
+        let n = (val(c[0]) << 18) | (val(c[1]) << 12)
+              | (if c.len()>2 { val(c[2]) } else { 0 } << 6)
+              | (if c.len()>3 { val(c[3]) } else { 0 });
+        out.push((n >> 16) as u8);
+        if c.len() > 2 && c[2] != b'=' { out.push((n >> 8) as u8); }
+        if c.len() > 3 && c[3] != b'=' { out.push(n as u8); }
+    }
+    out
+}
+
+// ── API 通道 ────────────────────────────────────────────────────────
+fn repo() -> String { env::var("HUB_REPO").unwrap_or_else(|_| "xcrtp/devpages".into()) }
+fn token() -> String {
+    env::var("HUB_TOKEN").unwrap_or_else(|_| read(".hub_token").trim().to_string())
+}
+fn api(method: &str, path: &str, body: Option<&str>) -> Option<String> {
+    let tk = token();
+    if tk.is_empty() { return None; }
+    let url = if path.starts_with("https://") { path.to_string() }
+              else { format!("https://api.github.com/repos/{}/{}", repo(), path) };
+    let mut args: Vec<String> = vec!["-s","--max-time","40","-X",method,
+        "-H",&format!("Authorization: Bearer {}",tk),
+        "-H","Accept: application/vnd.github+json"].iter().map(|s| s.to_string()).collect();
+    if let Some(b) = body { args.push("-d".into()); args.push(b.to_string()); }
+    args.push(url.clone());
+    let ref_args: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+    match Command::new("curl").args(&ref_args).output() {
+        Ok(o) if o.status.success() => Some(String::from_utf8_lossy(&o.stdout).into_owned()),
+        _ => None,
+    }
+}
+fn json_str(s: &str, key: &str) -> String {
+    let pat = format!("\"{}\"", key);
+    let Some(p) = s.find(&pat) else { return String::new() };
+    let rest = &s[p + pat.len()..];
+    let Some(a) = rest.find(':') else { return String::new() };
+    let rest = &rest[a+1..];
+    let Some(q) = rest.find('"') else { return String::new() };
+    let rest = &rest[q+1..];
+    let Some(e) = rest.find('"') else { return String::new() };
+    rest[..e].to_string()
+}
+fn json_items(s: &str, key: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = s;
+    let pat = format!("\"{}\"", key);
+    while let Some(p) = cur.find(&pat) {
+        cur = &cur[p+pat.len()..];
+        if let Some(a) = cur.find(':') {
+            let r = &cur[a+1..];
+            if let Some(q) = r.find('"') {
+                let r2 = &r[q+1..];
+                if let Some(e) = r2.find('"') { out.push(r2[..e].to_string()); cur = &r2[e+1..]; continue; }
+            }
+        }
+        break;
+    }
+    out
+}
+
+// ── 原有命令 ────────────────────────────────────────────────────────
+fn brief() {
+    println!("## hub brief — 跨会话最小上下文");
+    println!("根: {}", root().display());
+    println!();
+    for line in read("交付说明.md").lines().take(14) { println!("{}", line); }
+    println!();
+    println!("项目上下文: {}", list_dir("contexts", ".md").iter()
+        .map(|s| s.trim_end_matches(".md").to_string()).collect::<Vec<_>>().join(" / "));
+    println!("渐进披露: {}", list_dir("skills/references", ".md").iter()
+        .map(|s| s.trim_end_matches(".md").to_string()).collect::<Vec<_>>().join(" / "));
+    println!("子模块: {}", read(".gitmodules").lines().filter(|l| l.starts_with("[submodule")).count());
+    println!("同步后端: {}（多远程分支隔离）", repo());
+    println!();
+    println!("下一条: hub context <项目> | hub skill <名> | hub peers | hub status | hub doctor");
+}
+
+fn context(proj: &str) {
+    let p = format!("contexts/{}.md", proj);
+    if !exists(&p) {
+        eprintln!("未知项目 {}；可用: {}", proj, list_dir("contexts", ".md").iter()
+            .map(|s| s.trim_end_matches(".md")).collect::<Vec<_>>().join(" / "));
+        std::process::exit(2);
+    }
+    print!("{}", read(&p));
+}
+
+fn skill(name: Option<&str>) {
+    match name {
+        None => { println!("## 渐进式披露索引\n"); print!("{}", read("skills/SKILL.md")); }
+        Some(n) => {
+            let p = format!("skills/references/{}.md", n);
+            if !exists(&p) {
+                eprintln!("未知 skill {}；可用: {}", n, list_dir("skills/references", ".md").iter()
+                    .map(|s| s.trim_end_matches(".md")).collect::<Vec<_>>().join(" / "));
+                std::process::exit(2);
+            }
+            print!("{}", read(&p));
+        }
+    }
+}
+
+fn status() {
+    println!("## hub status — 包完整性读数\n");
+    let items = [
+        ("交付说明.md", "交付说明"), ("回复规范.md", "回复规范"), ("协作手册.md", "协作手册"),
+        ("skills/SKILL.md", "skill 入口"), ("skills/references/devpages.md", "同步设计"),
+        ("contexts/zela.md", "zela 上下文"), ("contexts/tela.md", "tela 上下文"),
+        ("zela_spec/声明面.md", "声明面 spec"), ("zela_spec/归位.md", "归位 spec"),
+        (".gitmodules", "子模块清单"), ("env/rust-env-rebuild-kit/setup.sh", "rust 重建脚本"),
+        ("env/rust-env-rebuild-kit/rustup-init", "rust 种子"),
+        (".github/workflows/remote-build.yml", "远程编译工作流"),
+        ("bin/cache.json", "二进制缓存索引"), ("frontend/形态说明.md", "前端形态"),
+    ];
+    for (p, label) in items { println!("{:<16} {}", label, hex_yes(p)); }
+    println!();
+    for d in ["zela","zela_spec","tela","frontend","skills/references","contexts","env","bin"] {
+        let n = fs::read_dir(root().join(d)).map(|it| it.filter_map(|e| e.ok()).count()).unwrap_or(0);
+        println!("目录 {:<18} {} 项", d, n);
+    }
+    println!("\nskill 参考 {} 份；项目上下文 {} 份",
+        list_dir("skills/references", ".md").len(), list_dir("contexts", ".md").len());
+}
+
+fn doctor() {
+    println!("## hub doctor — 环境与子模块\n");
+    let kit = root().join("env/rust-env-rebuild-kit/setup.sh");
+    if kit.exists() {
+        print!("rust 重建: ");
+        match Command::new("sh").arg(&kit).stdout(Stdio::null()).stderr(Stdio::null()).status() {
+            Ok(s) if s.success() => println!("✅ 可重建"),
+            _ => println!("❌ 重建失败（镜像/网络）"),
+        }
+    } else { println!("rust 重建: ❌ kit 缺失"); }
+    for sm in ["zela", "zela_spec"] {
+        let out = Command::new("git").args(["-C", &root().join(sm).to_string_lossy(), "rev-parse", "--short", "HEAD"]).output();
+        match out {
+            Ok(o) if o.status.success() => println!("子模块 {:<10} ✅ {}", sm, String::from_utf8_lossy(&o.stdout).trim()),
+            _ => println!("子模块 {:<10} ❌ 非 git 仓", sm),
+        }
+    }
+    print!("二进制缓存: ");
+    if read("bin/cache.json").contains("\"status\"") { println!("✅ 索引在位") } else { println!("❌ 索引缺失") }
+    print!("同步后端: ");
+    match api("GET", "branches?per_page=100", None) {
+        Some(s) => println!("✅ {} 可达，{} 个分支", repo(), s.matches("\"name\"").count()),
+        None => println!("⚠ 未探测（缺凭证或网络）"),
+    }
+}
+
+// ── 新增：agent 发现、分支隔离、提交交流 ────────────────────────────
+fn branches() -> Vec<String> {
+    api("GET", "branches?per_page=100", None)
+        .map(|s| json_items(&s, "name")).unwrap_or_default()
+}
+
+/// 只读发现：列出 agent/* 分支上的形状声明，不读经历、不当裁判。
+fn peers() {
+    println!("## hub peers — 同包内 Agent 形状（只读发现）\n");
+    if token().is_empty() { println!("⚠ 缺 HUB_TOKEN（或 .hub_token）；未连同步后端"); return; }
+    let bs = branches();
+    if bs.is_empty() { println!("⚠ 未取到分支清单"); return; }
+    let agents: Vec<&String> = bs.iter().filter(|b| b.starts_with("agent/")).collect();
+    let works: Vec<&String> = bs.iter().filter(|b| b.starts_with("work/")).collect();
+    println!("分支总数 {}；agent {}；work {}\n", bs.len(), agents.len(), works.len());
+    for b in &agents {
+        let path = format!("contents/agents/{}.json?ref={}", b.trim_start_matches("agent/"), b);
+        match api("GET", &path, None) {
+            Some(s) => {
+                let content = json_str(&s, "content");
+                if content.is_empty() { println!("{:<24} （无形状声明）", b); continue; }
+                let txt = String::from_utf8_lossy(&b64_decode(&content)).into_owned();
+                let name = json_str(&txt, "name");
+                let shape = json_str(&txt, "shape");
+                let reads = json_str(&txt, "reads");
+                println!("{:<24} name={} shape={} reads={}", b, name, shape, reads);
+            }
+            None => println!("{:<24} （分支内无 agents/ 声明）", b),
+        }
+    }
+    if !works.is_empty() { println!("\n工作分支: {}", works.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" / ")); }
+    println!("\n纪律: 只读当前形状，不读提交历史；发现结果不参与判定、不回填准入。");
+}
+
+/// 建立隔离远程分支（从 main 的 HEAD 拉一条 ref）。
+fn branch(name: &str) {
+    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    let full = if name.starts_with("agent/") || name.starts_with("work/") { name.to_string() }
+               else { format!("agent/{}", name) };
+    let head = api("GET", "git/ref/heads/main", None).unwrap_or_default();
+    let sha = json_str(&head, "sha");
+    if sha.is_empty() { eprintln!("取不到 main HEAD"); return; }
+    let body = format!("{{\"ref\":\"refs/heads/{}\",\"sha\":\"{}\"}}", full, sha);
+    match api("POST", "git/refs", Some(&body)) {
+        Some(s) if s.contains("\"ref\"") => println!("✅ 已建隔离分支 {}", full),
+        Some(s) => println!("远端返回: {}", s.trim()),
+        None => println!("❌ 请求失败"),
+    }
+}
+
+/// 提交仓库内容做交流：写一份当前形状声明到目标分支。
+/// 内容即消息，不写叙述、不写状态词、不回填裁决。
+fn sync(branch_name: &str) {
+    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    let name = env::var("HUB_AGENT").unwrap_or_else(|_| "hub".into());
+    let target = if branch_name.is_empty() { format!("agent/{}", name) } else { branch_name.to_string() };
+    let shape = format!("{{\n  \"schema\": \"hub-agent-shape/1\",\n  \"name\": \"{}\",\n  \"shape\": \"包 {} / spec {} / zela上下文 {}\",\n  \"reads\": \"status,doctor,skill,context\",\n  \"branch\": \"{}\"\n}}\n",
+        name, sha12("交付说明.md"), sha12("zela_spec/声明面.md"), sha12("contexts/zela.md"), target);
+    let content = b64_encode(shape.as_bytes());
+    let path = format!("agents/{}.json", name);
+    // 同路径已存在需带 sha 才能更新
+    let existing = api("GET", &format!("contents/{}?ref={}", path, target), None)
+        .map(|s| json_str(&s, "sha")).unwrap_or_default();
+    let extra = if existing.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", existing) };
+    let body = format!("{{\"message\":\"shape: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
+        name, content, target, extra);
+    let out = api("PUT", &format!("contents/{}", path), Some(&body));
+    match out {
+        Some(s) if s.contains("\"content\"") => println!("✅ 形状已提交到 {}（{}）", target, path),
+        Some(s) => println!("远端返回: {}", s.trim()),
+        None => println!("❌ 提交失败（分支不存在或缺权限）"),
+    }
+    println!("判据: 另起一处跑 hub peers 应能读到 name={} 与同一 shape 串。", name);
+}
+
+// ── 远程编译与缓存（devpages 为唯一后端）────────────────────────────
+fn remote_build(project: &str) {
+    let tk = token();
+    let body = format!("{{\"ref\":\"main\",\"inputs\":{{\"project\":\"{}\"}}}}", project);
+    if tk.is_empty() {
+        println!("缺凭证；仅打印计划，不发起请求");
+        println!("计划: POST /repos/{}/actions/workflows/remote-build.yml/dispatches  ref=main  project={}", repo(), project);
+        return;
+    }
+    match api("POST", "actions/workflows/remote-build.yml/dispatches", Some(&body)) {
+        Some(s) if s.trim().is_empty() => println!("✅ 已触发远程编译（204）；用 hub cache-get 取回"),
+        Some(s) => println!("远端返回: {}", s.trim()),
+        None => println!("❌ 触发失败"),
+    }
+}
+
+/// 按 artifact 名 + cache_key 匹配取回，不再是"第一条工件"。
+fn cache_get() {
+    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    let cfg = read("bin/cache.json");
+    let artifact = json_str(&cfg, "artifact");
+    let key_hint = json_str(&cfg, "cache_key");
+    let want = if artifact.is_empty() { "zela-bin".into() } else { artifact };
+    let s = match api("GET", "actions/artifacts?per_page=100", None) { Some(x) => x, None => { println!("❌ 取不到工件清单"); return; } };
+    // 按 name 分块，挑未过期且最靠前的一条
+    let mut best: Option<(String, String)> = None;
+    for chunk in s.split("\"name\":").skip(1) {
+        let nm = chunk.split('"').nth(1).unwrap_or("").to_string();
+        if nm != want { continue; }
+        let expired = chunk.contains("\"expired\":true");
+        let url = json_str(chunk, "archive_download_url");
+        if !url.is_empty() && !expired && best.is_none() { best = Some((nm, url)); }
+    }
+    let Some((nm, dl)) = best else { println!("未找到 {} 工件；先 hub remote-build（key 提示: {}）", want, key_hint); return; };
+    let dst = root().join("bin").join(format!("{}.zip", nm));
+    let st = Command::new("curl").args(["-s","-L","--max-time","300","-H",
+        &format!("Authorization: Bearer {}", token()), "-o", &dst.to_string_lossy(), &dl]).status();
+    match st {
+        Ok(o) if o.success() => println!("✅ 已取回 {} → {}", nm, dst.display()),
+        _ => println!("❌ 下载失败"),
+    }
+}
+
+fn pack(out: &str) {
+    let r = root();
+    let parent = r.parent().unwrap_or(Path::new("."));
+    let name = r.file_name().unwrap_or_default().to_string_lossy();
+    match Command::new("zip").args(["-q","-r", out, &name, "-x", "*/src/target/*", "*.DS_Store"])
+        .current_dir(parent).status() {
+        Ok(s) if s.success() => println!("✅ 已打包 {}（sha12 {}）", out,
+            fs::read(out).map(|b| hex6(&b)).unwrap_or_else(|_| "-".repeat(12))),
+        _ => eprintln!("打包失败（需要 zip 命令）"),
+    }
+}
+
+fn usage() {
+    println!("hub — 自包含包管理器\n\
+用法:\n  hub brief                 会话开场最小上下文\n  hub context <zela|tela>    项目上下文回复\n  hub skill [名]             渐进式披露（无参列索引）\n  hub status                 包完整性读数（sha 前 12 位）\n  hub doctor                 环境、子模块与同步后端复核\n  hub peers                  Agent 形状只读发现\n  hub branch <名>            建立隔离远程分支\n  hub sync [分支]            提交形状声明做 Agent 交流\n  hub remote-build <项目>     触发远程编译（不在沙箱编）\n  hub cache-get              按名取回二进制缓存到 bin/\n  hub pack <输出.zip>         重新打自包含包\n\
+环境: HUB_ROOT / HUB_TOKEN / HUB_REPO / HUB_AGENT");
+}
+
+fn main() {
+    let a: Vec<String> = env::args().skip(1).collect();
+    match a.first().map(|s| s.as_str()) {
+        Some("brief") | None => brief(),
+        Some("context") => context(a.get(1).map(|s| s.as_str()).unwrap_or("")),
+        Some("skill") => skill(a.get(1).map(|s| s.as_str())),
+        Some("status") => status(),
+        Some("doctor") => doctor(),
+        Some("peers") => peers(),
+        Some("branch") => branch(a.get(1).map(|s| s.as_str()).unwrap_or("")),
+        Some("sync") => sync(a.get(1).map(|s| s.as_str()).unwrap_or("")),
+        Some("remote-build") => remote_build(a.get(1).map(|s| s.as_str()).unwrap_or("zela")),
+        Some("cache-get") => cache_get(),
+        Some("pack") => pack(a.get(1).map(|s| s.as_str()).unwrap_or("hub.zip")),
+        Some(_) => usage(),
+    }
+}
