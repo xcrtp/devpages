@@ -1280,6 +1280,12 @@ fn shell_run(cmd: &str, cwd: &str) {
     println!("往返        {} ms（含提交、轮询、写回）", t0.elapsed().as_millis());
     println!("bin_sha12   {}", json_scalar(&t, "bin_sha12"));
     println!("runner      {}", json_scalar(&t, "runner"));
+    let wh = json_scalar(&t, "work_cache_hit");
+    let wk = json_str(&t, "work_cache_key");
+    if !wh.is_empty() || !wk.is_empty() {
+        println!("工作缓存    hit {} / key {}", if wh.is_empty() { "-".into() } else { wh },
+            if wk.is_empty() { "-".into() } else { wk });
+    }
     if !json_scalar(&t, "compile_seconds").is_empty() {
         println!("编译读数    cache_hit {} / 耗时 {}s（会话内，无需 build-readout）",
             json_scalar(&t, "cache_hit"), json_scalar(&t, "compile_seconds"));
@@ -2009,17 +2015,30 @@ fn shell_drop(s: &str) {
         if shell_quit() { println!("✅ 值守正常退出，工作缓存将由 post-save 落盘"); }
         else { println!("⚠ 值守不在线，跳过正常退出（缓存可能未保存）"); }
         let rid = json_str(&cfg, "run_id");
+        let mut done = false;
         if !rid.is_empty() {
             for _ in 0..15 {
                 let st = api("GET", &format!("actions/runs/{}", rid), None)
                     .map(|x| json_str(&x, "status")).unwrap_or_default();
-                if st == "completed" { println!("✅ 值守 run {} 已结束", rid); break; }
+                if st == "completed" { println!("✅ 值守 run {} 已结束", rid); done = true; break; }
                 std::thread::sleep(std::time::Duration::from_millis(2000));
             }
-            match api("POST", &format!("actions/runs/{}/cancel", rid), None) {
-                Some(x) if x.trim().is_empty() || x.trim() == "{}" => println!("✅ cancel 兜底 {}", rid),
-                Some(x) => println!("cancel 返回: {}", x.trim()),
-                None => println!("⚠ cancel 未确认（run 可能已结束）"),
+            if !done {
+                match api("POST", &format!("actions/runs/{}/cancel", rid), None) {
+                    Some(x) if x.trim().is_empty() || x.trim() == "{}" => println!("✅ cancel 兜底 {}", rid),
+                    Some(x) => println!("cancel 返回: {}", x.trim()),
+                    None => println!("⚠ cancel 未确认（run 可能已结束）"),
+                }
+            }
+        }
+        // 同名会话若还有别的 in_progress run 占着并发组，一并回收，避免新会话长期 pending。
+        if let Some(x) = api("GET", "actions/runs?per_page=20", None) {
+            for o in json_objs(&x, "workflow_runs") {
+                if json_str(&o, "status") != "in_progress" || json_str(&o, "name") != "shell" { continue; }
+                let id = json_scalar(&o, "id");
+                if id.is_empty() || id == rid { continue; }
+                let _ = api("POST", &format!("actions/runs/{}/cancel", id), None);
+                println!("✅ 回收残留值守 run {}", id);
             }
         }
     }
