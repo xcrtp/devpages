@@ -1197,13 +1197,15 @@ fn shell_nonce(seed: &str) -> String {
 /// 心跳新鲜度准入：不新鲜就带理由拒收，绝不提交命令后傻等 180s。
 fn hb_state() -> (bool, String) {
     let br = shell_branch(&session());
-    let Some(b) = api_raw(&format!("contents/heartbeat.json?ref={}", br)) else {
+    let bust = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos()).unwrap_or(0);
+    let Some(b) = api_raw(&format!("contents/heartbeat.json?ref={}&n={}", br, bust)) else {
         return (false, "无心跳形状（会话未启动或已空闲退出）".into());
     };
     let t = String::from_utf8_lossy(&b).into_owned();
     let at = json_str(&t, "at");
     match iso_epoch(&at).map(|x| now_epoch().saturating_sub(x)) {
-        Some(a) if a <= 15 => (true, format!("心跳 {}s 前", a)),
+        Some(a) if a <= 20 => (true, format!("心跳 {}s 前", a)),
         Some(a) => (false, format!("心跳已停 {}s，值守可能已退出", a)),
         None => (false, format!("心跳时间不可解析: {}", at)),
     }
@@ -1249,7 +1251,12 @@ fn shell_submit(shape: &str) -> Option<String> {
         // 每 2s 复核一次心跳：值守意外挂掉就早退，不等满 180s。
         if rounds % 10 == 0 {
             let (ok, why) = hb_state();
-            if !ok { println!("❌ 值守在命令期间失联（{}）；停止等待", why); return None; }
+            if !ok {
+                // 连续两次复核，避开 contents API 的瞬时缓存抖动。
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                let (ok2, why2) = hb_state();
+                if !ok2 { println!("❌ 值守在命令期间失联（{} / {}）；停止等待", why, why2); return None; }
+            }
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
