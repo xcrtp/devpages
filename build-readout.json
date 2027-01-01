@@ -1,12 +1,12 @@
 {
   "schema": "hub-build-readout/1",
-  "run": "53153715473",
+  "run": "53154503149",
   "target": "musl",
   "patch": "zela-list-tag.patch",
-  "cache_hit": "",
+  "cache_hit": "true",
   "cache_matched_key": "",
   "cache_key": "zela-target-musl-ceea5b09aa85c75539b4875e3ac3d289f73a64f17825337d7f64f24b23af5288-ef6dba01be6a162b5f4257ea962556bd442726608ff239ab5e7c7d6afc01cd32",
-  "compile_seconds": 321,
+  "compile_seconds": 56,
   "bin_sha12": "11754db2068e",
   "target_size": "1.6G"
 }
