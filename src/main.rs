@@ -8,7 +8,7 @@ use std::env;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 // 输出允许被 head / 管道截断，不因 broken pipe 中断命令。
 macro_rules! println {
@@ -156,6 +156,17 @@ fn api_raw(path: &str) -> Option<Vec<u8>> {
     if out.status.success() { Some(out.stdout) } else { None }
 }
 
+/// 从 '"' 开头处扫到未转义的结束引号；返回原始转义文本，由调用方按需解码。
+fn take_escaped(r: &str) -> String {
+    let mut out = String::new();
+    let mut bs = false;
+    for c in r.chars() {
+        if c == '"' && !bs { break; }
+        out.push(c);
+        bs = c == '\\' && !bs;
+    }
+    out
+}
 fn json_str(s: &str, key: &str) -> String {
     let pat = format!("\"{}\"", key);
     let Some(p) = s.find(&pat) else { return String::new() };
@@ -163,9 +174,7 @@ fn json_str(s: &str, key: &str) -> String {
     let Some(a) = rest.find(':') else { return String::new() };
     let rest = &rest[a+1..];
     let Some(q) = rest.find('"') else { return String::new() };
-    let rest = &rest[q+1..];
-    let Some(e) = rest.find('"') else { return String::new() };
-    rest[..e].to_string()
+    take_escaped(&rest[q+1..])
 }
 /// 取标量：字符串或裸数字/布尔，不像 json_str 那样跳过数字误取下一个字段。
 fn json_scalar(s: &str, key: &str) -> String {
@@ -175,7 +184,7 @@ fn json_scalar(s: &str, key: &str) -> String {
     let Some(a) = rest.find(':') else { return String::new() };
     let r = rest[a+1..].trim_start();
     if let Some(stripped) = r.strip_prefix('"') {
-        return stripped.find('"').map(|e| stripped[..e].to_string()).unwrap_or_default();
+        return take_escaped(stripped);
     }
     r.split(|c: char| c == ',' || c == '}' || c == '\n' || c.is_whitespace())
         .next().unwrap_or("").to_string()
