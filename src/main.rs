@@ -376,7 +376,19 @@ fn cache_get() {
     let st = Command::new("curl").args(["-s","-L","--max-time","300","-H",
         &format!("Authorization: Bearer {}", token()), "-o", &dst.to_string_lossy(), &dl]).status();
     match st {
-        Ok(o) if o.success() => println!("✅ 已取回 {} → {}", nm, dst.display()),
+        Ok(o) if o.success() => {
+            // 形状准入：工件必须是 zip；不是就带理由拒收，不留坏文件。
+            let head = fs::read(&dst).unwrap_or_default();
+            if head.starts_with(b"PK\x03\x04") {
+                println!("✅ 已取回 {} → {}（{} 字节）", nm, dst.display(), head.len());
+            } else {
+                let _ = fs::remove_file(&dst);
+                let why = String::from_utf8_lossy(&head[..head.len().min(160)]).into_owned();
+                println!("❌ 拒收：下载体不是 zip（出口策略或重定向被拦）");
+                println!("   远端返回: {}", why.trim());
+                println!("   工件确实存在，可在另一出口取: {}", dl);
+            }
+        }
         _ => println!("❌ 下载失败"),
     }
 }

@@ -1,16 +1,6 @@
 {
-  "schema": "hub-bin-cache/1",
-  "backend": "xcrtp/devpages",
-  "project": "hub",
-  "artifact": "hub-bin",
-  "workflow": "remote-build.yml",
-  "status": "待触发",
-  "cache_key": "hub-bin-<src/main.rs 哈希>",
-  "local_path": "bin/hub-bin.zip",
-  "commands": {
-    "触发": "hub remote-build hub",
-    "取回": "hub cache-get",
-    "复核": "hub status / hub doctor"
-  },
-  "note": "编译在远端进行，本地沙箱不跑全量构建；按 artifact 名 + key 提示匹配，索引只记形状与通道，不记历史版本与运行读数。"
+  "schema": "hub-agent-index/1",
+  "agents": ["agent/hub", "agent/spec"],
+  "work": ["work/expressiveness"],
+  "note": "形状索引，覆盖式；提交内容即交流，不记经历与裁决。"
 }
