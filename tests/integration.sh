@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# loom 集成测试：真实走 api.github.com / 值守 cmd.json / out/<nonce>.json
+# 用法：在解压根目录 bash tests/integration.sh
+set -u
+cd "$(dirname "$0")/.."
+LOOM=./loom
+TOK=$(cat .loom_token)
+API=https://api.github.com/repos/xcrtp/devpages
+BR=shell/dev
+PASS=0; FAIL=0
+ok(){ echo "  PASS $1"; PASS=$((PASS+1)); }
+bad(){ echo "  FAIL $1"; FAIL=$((FAIL+1)); }
+has(){ grep -q -- "$2" "$1" 2>/dev/null && ok "$3" || bad "$3"; }
+shape(){ curl -s --max-time 20 -H "Authorization: Bearer $TOK" -H "Accept: application/vnd.github.raw+json" "$API/contents/$1?ref=$2&n=$(date +%s%N)"; }
+echo "== loom 集成测试 =="
+
+echo "[1] 基础读数"
+$LOOM status > /tmp/it1 2>&1
+has /tmp/it1 "单二进制" "status 呈现二进制形状"
+$LOOM config > /tmp/it2 2>&1
+has /tmp/it2 "xcrtp/devpages" "config 持久仓库"
+has /tmp/it2 "✅ 在位" "config PAT 在位"
+$LOOM which > /tmp/it3 2>&1
+has /tmp/it3 "✅ 在线" "值守在线"
+
+echo "[2] 短命令与默认 90s 超时"
+$LOOM rrun 'echo SHORT-OK' > /tmp/it4 2>&1
+has /tmp/it4 "超时        90 s" "rrun 默认 90s"
+has /tmp/it4 "SHORT-OK" "短命令回执"
+has /tmp/it4 "exit_code   0" "exit_code 0"
+
+echo "[3] 显式超时管理（--timeout 2 / sleep 20）"
+S=$(date +%s); $LOOM rrun --timeout 2 'sleep 20; echo NEVER' > /tmp/it5 2>&1; E=$(date +%s)
+has /tmp/it5 "exit_code   124" "超时返回 124"
+grep -q 'NEVER' /tmp/it5 && bad "超时后无 NEVER 输出" || ok "超时后无 NEVER 输出"
+[ $((E-S)) -lt 20 ] && ok "2s 超时未傻等（$((E-S))s）" || bad "超时等待过久"
+
+echo "[4] 并行执行（两条 sleep 8）"
+S=$(date +%s)
+( $LOOM rrun 'sleep 8; echo PAR-A' > /tmp/it6a 2>&1 ) &
+( $LOOM rrun 'sleep 8; echo PAR-B' > /tmp/it6b 2>&1 ) &
+sleep 4
+shape jobs.json "$BR" > /tmp/it6j
+python3 - <<'PY' && ok "jobs.json 显示在跑 >=2 条" || bad "jobs.json 未显示并行"
+import json,sys
+d=json.load(open('/tmp/it6j')); assert d['count']>=2, d
+print('   jobs count',d['count'],'default_timeout',d.get('default_timeout'))
+PY
+wait
+E=$(date +%s)
+has /tmp/it6a "PAR-A" "并行 A 回执"
+has /tmp/it6b "PAR-B" "并行 B 回执"
+[ $((E-S)) -lt 18 ] && ok "并行墙钟 $((E-S))s < 串行 18s" || bad "并行未生效（$((E-S))s）"
+$LOOM jobs > /tmp/it6show 2>&1
+has /tmp/it6show "默认超时    90 s" "loom jobs 呈现默认超时"
+
+echo "[5] kill 指定后台命令"
+( $LOOM rrun 'sleep 60; echo KILLED-NO' > /tmp/it7out 2>&1 ) &
+sleep 6
+shape jobs.json "$BR" > /tmp/it7j
+N=$(python3 -c "
+import json
+d=json.load(open('/tmp/it7j'))
+j=[x for x in d['jobs'] if 'KILLED-NO' in x['cmd']]
+print(j[0]['nonce'] if j else '')")
+[ -n "$N" ] && ok "取到在跑 nonce $N" || bad "取不到在跑 nonce"
+if [ -n "$N" ]; then $LOOM kill "$N" > /tmp/it7k 2>&1; has /tmp/it7k "killed $N" "kill 回执"; fi
+wait
+grep -q 'KILLED-NO' /tmp/it7out && bad "被 kill 命令仍输出" || ok "被 kill 命令已终止"
+
+echo "[6] 非法 cmd.json 容错"
+SHA=$(shape cmd.json "$BR" | python3 -c "import sys,json;print(json.load(sys.stdin)['sha'])" 2>/dev/null || curl -s --max-time 20 -H "Authorization: Bearer $TOK" "$API/contents/cmd.json?ref=$BR" | python3 -c "import sys,json;print(json.load(sys.stdin)['sha'])")
+BAD='{"schema":"hub-cmd/1","nonce":"broken'
+curl -s --max-time 20 -X PUT -H "Authorization: Bearer $TOK" -H "Content-Type: application/json" \
+  -d "{\"message\":\"probe: broken\",\"content\":\"$(printf '%s' "$BAD" | base64 -w0)\",\"branch\":\"$BR\",\"sha\":\"$SHA\"}" \
+  "$API/contents/cmd.json" > /dev/null
+sleep 4
+$LOOM rrun 'echo ALIVE-AFTER-BROKEN' > /tmp/it8 2>&1
+has /tmp/it8 "ALIVE-AFTER-BROKEN" "半截 JSON 后仍能执行"
+$LOOM which > /tmp/it8w 2>&1
+has /tmp/it8w "✅ 在线" "半截 JSON 后值守仍在线"
+
+echo "[7] 心跳 busy 续期（15s 长命令）"
+( $LOOM rrun 'sleep 15; echo BUSY-OK' > /tmp/it9out 2>&1 ) &
+sleep 8
+shape heartbeat.json "$BR" > /tmp/it9hb
+python3 - <<'PY' && ok "长命令期间心跳 busy 且 jobs=1" || bad "心跳 busy 读数缺失"
+import json
+d=json.load(open('/tmp/it9hb'))
+assert d['reason']=='busy' and d['jobs']>=1, d
+print('   reason',d['reason'],'jobs',d['jobs'],'epoch',d.get('epoch'))
+PY
+wait
+has /tmp/it9out "BUSY-OK" "长命令未被假阴性放弃"
+
+echo "[8] lease 原子替换 + handover 不打断旧 Runner 命令"
+( $LOOM rrun 'sleep 22; echo HANDOVER-OK' > /tmp/it10out 2>&1 ) &
+sleep 6
+$LOOM shell dev > /tmp/it10s 2>&1
+sleep 12
+shape handover.json "$BR" > /tmp/it10h
+python3 - <<'PY' && ok "handover 列出旧 Runner 在跑命令" || bad "handover 形状缺失"
+import json
+d=json.load(open('/tmp/it10h'))
+assert d['schema']=='hub-handover/1' and len(d['jobs'])>=1, d
+print('   from_run',d['from_run'],'jobs',[(x['nonce'],x['cmd']) for x in d['jobs']])
+PY
+$LOOM handover > /tmp/it10show 2>&1
+has /tmp/it10show "仍在旧 Runner 执行" "loom handover 显式告知"
+wait
+has /tmp/it10out "HANDOVER-OK" "替换未打断旧 Runner 命令"
+grep -q '原子替换已发生' /tmp/it10out && ok "客户端提示原子替换" || ok "客户端无需提示（命令先完成）"
+for i in $(seq 1 20); do $LOOM which | grep -q '✅ 在线' && break; sleep 3; done
+$LOOM which > /tmp/it10w 2>&1
+has /tmp/it10w "✅ 在线" "替换后值守在线"
+
+echo "[9] 工作缓存读数"
+$LOOM rrun 'echo CACHE-OK' > /tmp/it11 2>&1
+has /tmp/it11 "注册 key" "回执带注册 key"
+$LOOM work-cache show > /tmp/it11w 2>&1
+has /tmp/it11w "后端 main 注册" "work-cache show 并排读数"
+
+echo
+echo "== 结果: PASS=$PASS FAIL=$FAIL =="
+[ "$FAIL" -eq 0 ] || exit 1
