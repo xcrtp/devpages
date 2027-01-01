@@ -1,0 +1,14 @@
+{
+  "schema": "hub-template/1",
+  "name": "base",
+  "source": "template/base",
+  "files": [
+    {"path":"交付说明.md","role":"index","sha":"42b2c6020dec"},
+    {"path":"回复规范.md","role":"norm","sha":"013c494f9232"},
+    {"path":"协作手册.md","role":"norm","sha":"fded922f9b64"},
+    {"path":"skills/SKILL.md","role":"index","sha":"5c0bd89fbc15"},
+    {"path":"skills/references/devpages.md","role":"reference","sha":"c91a63afb15e"},
+    {"path":"skills/references/memory.md","role":"reference","sha":"a8af088a5a6f"},
+    {"path":"skills/references/workspace.md","role":"reference","sha":"f61bbf8369cb"}
+  ]
+}
