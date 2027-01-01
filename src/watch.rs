@@ -283,17 +283,15 @@ fn lease_take(st: &Shared) {
     for _ in 0..4 {
         let (cur, sha) = match get_shape("lease.json") { Some(x) => x, None => (String::new(), String::new()) };
         let epoch = json_scalar(&cur, "epoch").parse::<u64>().unwrap_or(0) + 1;
+        let _ = sha;
         let obj = format!("{{\"schema\":\"hub-lease/1\",\"session\":\"{}\",\"epoch\":{},\"run_id\":\"{}\",\"at\":\"{}\",\"handover\":[]}}",
             esc(&v("SESSION")), epoch, esc(&run_id), iso());
-        let body = format!("{{\"message\":\"lease: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
-            epoch, b64_encode(obj.as_bytes()), br(), if sha.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", sha) });
-        let r = api("PUT", &refq("lease.json"), Some(&body));
-        if r.0 == 200 || r.0 == 201 {
+        if put_bytes("lease.json", obj.as_bytes()) {
             let mut s = st.lock().unwrap(); s.epoch = epoch; s.mine = true;
             println!("lease 取得 epoch {} run {}", epoch, run_id); return;
         }
-        if r.0 == 409 { thread::sleep(Duration::from_millis(600)); continue; }
-        println!("lease 写入失败 {}", r.0); return;
+        log_throttle("lease:fail", "lease 写入未成功，稍后重试");
+        thread::sleep(Duration::from_millis(600));
     }
 }
 fn lease_still_mine(st: &Shared) -> bool {
@@ -346,11 +344,7 @@ fn write_handover(st: &Shared) {
         esc(&fs::read_to_string("/tmp/work-cache-key").unwrap_or_default().trim().to_string()));
     let epoch = s.epoch; drop(s);
     put_content("handover.json", &obj);
-    if let Some((cur, sha)) = get_shape("lease.json") {
-        let body = format!("{{\"message\":\"handover: shape\",\"content\":\"{}\",\"branch\":\"{}\",\"sha\":\"{}\"}}",
-            b64_encode(cur.as_bytes()), br(), sha);
-        api("PUT", &refq("lease.json"), Some(&body));
-    }
+    if let Some((cur, _)) = get_shape("lease.json") { put_bytes("lease.json", cur.as_bytes()); }
     println!("handover 写出：仍在旧 Runner 执行的命令 {} 条（epoch {}）", items.len(), epoch);
 }
 
@@ -500,7 +494,10 @@ fn main() {
     let st: Shared = Arc::new(Mutex::new(State { jobs: vec![], pending: VecDeque::new(), blocked: vec![],
         waiting_run: String::new(), epoch: 0, mine: false, quit: false, handover_done: false,
         seen: vec![], seen_handover: String::new(), default_timeout }));
-    bootstrap(&st); lease_take(&st); gate_init(&st);
+    println!("阶段: bootstrap"); bootstrap(&st);
+    println!("阶段: lease_take"); lease_take(&st);
+    println!("阶段: gate_init"); gate_init(&st);
+    println!("阶段: heartbeat");
     { let s = st.clone(); thread::spawn(move || heartbeat(s)); }
     let (tx, rx) = mpsc::channel::<(String, String)>();
     let mut deadline = now() + idle as f64; let mut etag = String::new();
