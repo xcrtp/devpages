@@ -2128,7 +2128,6 @@ fn handover_show() {
 
 fn job_kill(nonce: &str) {
     if nonce.is_empty() { println!("用法: loom kill <nonce>"); return; }
-    let br = shell_branch(&session());
     let n = shell_nonce(&format!("kill:{}", nonce));
     let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":90,\"kill\":\"{}\"}}",
         n, esc(nonce));
@@ -2160,7 +2159,7 @@ fn rrun_opts(a: &[String]) {
     let cwd = a.get(i + 1).map(|s| s.as_str()).unwrap_or(".");
     if cmd.is_empty() { println!("用法: loom rrun [--long|--timeout N] <命令> [cwd]"); return; }
     counted_bump();
-    println!("超时        {} s{}", timeout, if timeout == 90 { "（默认；长命令用 --long/--timeout）".into() } else { "（显式指定）".into() });
+    println!("超时        {} s{}", timeout, if timeout == 90 { "（默认；长命令用 --long/--timeout）" } else { "（显式指定）" });
     shell_run(cmd, cwd, timeout);
 }
 
@@ -2240,7 +2239,8 @@ fn project_clone(url: &str, dir: &str) {
     println!("项目指针   → {} ({})", name, url);
     let cmd = if dir.is_empty() { format!("git clone --depth 1 {}", url) }
               else { format!("git clone --depth 1 {} {}", url, dir) };
-    rrun(&cmd, ".");
+    counted_bump();
+    shell_run(&cmd, ".", 90);
 }
 
 fn usage() {
