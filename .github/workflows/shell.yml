@@ -179,10 +179,28 @@ jobs:
               --bin loom-watch --target x86_64-unknown-linux-musl
             cp src/target/x86_64-unknown-linux-musl/release/loom-watch "$WB"
           fi
+          cargo test --offline --manifest-path src/Cargo.toml --bins 2>&1 | tail -30
           cp "$WB" /tmp/loom-watch
           chmod +x /tmp/loom-watch
           # 同一份 config 规则供 workspace 复算（PAT 实体不在 main 上）
           curl -s -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/${REPO}/contents/loom.config.json?ref=main" \
             | jq -r .content | base64 -d > /tmp/loom-config.json || echo '{}' > /tmp/loom-config.json
-          /tmp/loom-watch
+          # 实时把值守日志同步到会话分支（api.github.com 内，白名单内可读）
+          U=https://api.github.com/repos/${REPO}
+          putlog() {
+            B64=$(base64 -w0 /tmp/watch.log | tr -d '\n')
+            SH=$(curl -s --max-time 20 -H "Authorization: Bearer $GH_TOKEN" \
+              "$U/contents/bin/watch-live.txt?ref=shell/$SESSION" | jq -r '.sha // empty')
+            D="{\"message\":\"watch: live\",\"content\":\"$B64\",\"branch\":\"shell/$SESSION\""
+            [ -n "$SH" ] && D="$D,\"sha\":\"$SH\""
+            D="$D}"
+            curl -s --max-time 20 -X PUT -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Content-Type: application/json' -d "$D" "$U/contents/bin/watch-live.txt" > /dev/null
+          }
+          : > /tmp/watch.log
+          /tmp/loom-watch > /tmp/watch.log 2>&1 &
+          WPID=$!
+          while kill -0 $WPID 2>/dev/null; do sleep 20; putlog; done
+          wait $WPID
+          putlog
