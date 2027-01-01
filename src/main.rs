@@ -1326,8 +1326,8 @@ fn shell_run(cmd: &str, cwd: &str) {
     }
     if !reg.is_empty() {
         println!("注册 key    后端 main {}", reg);
-        if !wk.is_empty() && wk != reg {
-            println!("ℹ 注册已更新但与当前 run 不符；下次正常退出触发 post-save 后才落盘（cancel 不保存）");
+        if wh != "true" || wk.is_empty() {
+            println!("ℹ 本次未命中工作缓存；注册形状需一次正常退出触发 post-save 才落盘（cancel 不保存）");
         }
     }
     if !json_scalar(&t, "compile_seconds").is_empty() {
