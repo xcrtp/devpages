@@ -330,7 +330,7 @@ fn doctor() {
         None => println!("⚠ 未探测（缺凭证或网络）"),
     }
     if !token().is_empty() {
-        match api("GET", "rate_limit", None) {
+        match api("GET", "https://api.github.com/rate_limit", None) {
             Some(s) => println!("REST 配额:  core {}/{} 剩余",
                 json_all_scalars(&s, "remaining").first().cloned().unwrap_or_else(|| "?".into()),
                 json_all_scalars(&s, "limit").first().cloned().unwrap_or_else(|| "?".into())),
@@ -563,16 +563,27 @@ fn shell_nonce(seed: &str) -> String {
 fn shell_submit(shape: &str) -> Option<String> {
     let br = shell_branch(&session());
     let nonce = json_str(shape, "nonce");
-    let existing = api("GET", &format!("contents/cmd.json?ref={}", br), None)
-        .map(|x| json_str(&x, "sha")).unwrap_or_default();
-    let extra = if existing.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", existing) };
-    let body = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
-        nonce, b64_encode(shape.as_bytes()), br, extra);
-    match api("PUT", "contents/cmd.json", Some(&body)) {
-        Some(x) if x.contains("\"content\"") => {},
-        Some(x) => { println!("提交命令失败: {}", x.trim()); return None; },
-        None => { println!("❌ 提交命令失败（会话分支可能不存在）"); return None; }
+    // contents API 在刚 PUT 过后可能短暂返回旧 sha，带 cache-buster + 409 重试。
+    let mut committed = false;
+    for attempt in 0..4 {
+        let bust = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos()).unwrap_or(0);
+        let existing = api("GET", &format!("contents/cmd.json?ref={}&n={}", br, bust), None)
+            .map(|x| json_str(&x, "sha")).unwrap_or_default();
+        let extra = if existing.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", existing) };
+        let body = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
+            nonce, b64_encode(shape.as_bytes()), br, extra);
+        match api("PUT", "contents/cmd.json", Some(&body)) {
+            Some(x) if x.contains("\"content\"") => { committed = true; break; },
+            Some(x) if x.contains("409") || x.contains("is at ") => {
+                std::thread::sleep(std::time::Duration::from_millis(600 * (attempt + 1)));
+                continue;
+            },
+            Some(x) => { println!("提交命令失败: {}", x.trim()); return None; },
+            None => { println!("❌ 提交命令失败（会话分支可能不存在）"); return None; }
+        }
     }
+    if !committed { println!("❌ 提交命令失败：cmd.json 形状被并发改写（重试 4 次仍 409）"); return None; }
     let path = format!("contents/out.json?ref={}", br);
     for _ in 0..900 {
         if let Some(b) = api_raw(&path) {
@@ -793,7 +804,7 @@ fn shell_drop(s: &str) {
         let rid = json_str(&cfg, "run_id");
         if !rid.is_empty() {
             match api("POST", &format!("actions/runs/{}/cancel", rid), None) {
-                Some(x) if x.trim().is_empty() => println!("✅ 已 cancel 值守 run {}", rid),
+                Some(x) if x.trim().is_empty() || x.trim() == "{}" => println!("✅ 已 cancel 值守 run {}", rid),
                 Some(x) => println!("cancel 返回: {}", x.trim()),
                 None => println!("⚠ cancel 未确认（run 可能已结束）"),
             }

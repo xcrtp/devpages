@@ -137,3 +137,32 @@ out.json   { nonce, exit_code, put_size, put_sha12, put_written, put_via, put_br
 **包形状**：`bin/zela-bin` 不随包。需要本地副本才 `hub get zela-bin`；日常跑命令用 `hub run './zela-bin ...'`，二进制留在 runner 上。`cache-get` 归位为 `hub get zela-bin` 的别名；独立分支与 `cache-drop` 仅在备用通道触发过时才有用。
 
 **边界**：回传大文件走独立分支强推，不再受 contents API 的 base64 承载限制；分支读完即回收。若文件远超 git 单 blob 100 MiB 上限，需分块或改自托管通道。
+
+## 值守能力面（八项增补）
+
+| 能力 | 入口 | 形状 / 读数 |
+|---|---|---|
+| 存活探测 | `hub which` | `heartbeat.json`（5s 粒度），新鲜度 ≤15s 判在线 |
+| 反向上传 | `hub send` / `__send` | `cmd.upload`，回执 `upload_sha12` / `upload_written` |
+| 串式命令 | `hub steps <json>` | `cmd.steps`，回执 `step_readouts`，一次往返 |
+| 会话内编译读数 | `hub run` 含 cargo build | 回执 `compile_seconds` / `cache_hit` / `compile_cache_hit` |
+| 并发组收敛 | `shell.yml` 的 `concurrency` | 同名 dispatch 状态 `pending`，不抢分支 |
+| drop 连带 cancel | `hub shell-drop` | POST `actions/runs/<id>/cancel`，分支同删 |
+| 判据外置 | `hub check` + `checks/shapes.json` | 只呈现声明面与当前读数，不下判定 |
+| 配额/并发探针 | `hub doctor` | `rate_limit` core 剩余、`in_progress` run 数 |
+
+**心跳**：值守每 5 秒覆盖式写 `heartbeat.json`（schema、session、at、nonce、branch）；PUT 不经过 ETag 条件请求，约 480 次/小时/会话，在 5000/h 额度内。`hub which` 不提交命令，纯读形状的新鲜度，避免为探测本身制造一次执行。
+
+**上传**：与 `__put` 对称。≤1 MiB 的本地文件以 base64 放进 `cmd.upload`（path + content），值守写到 runner 的 `cwd` 下并回执 `upload_sha12`；hub 比对本地 sha12。大文件不塞命令形状，仍走独立分支通道。
+
+**串式**：`steps` 是 `{cmd,cwd,timeout}` 数组，顺序执行、遇非零即停（可 `continue_on_error`），stdout/stderr 聚合、各项 exit_code 进 `step_readouts`。连续探查只付一次约 3–5 秒往返。
+
+**编译读数**：`取回编译缓存` 步骤的 `cache-hit` / `cache-matched-key` 经 env 注入值守脚本，进每份 `out.json`；命令含 `cargo build` 时另给 `compile_seconds`。实测命中编译缓存下 0.32 秒、`cache_hit=true`，不必再查 `build-readout.json`。
+
+**并发与回收**：`concurrency: shell-${{ inputs.session }}` 且 `cancel-in-progress: false`，重复开同名会话排队不并发；实测二次 dispatch 状态 `pending`。`hub shell` 回读新 run id 记进 `bin/shell.json`，`hub shell-drop` 先 cancel 再删分支；实测 run 收敛为 `completed/cancelled`、会话分支消失。
+
+**判据外置**：`checks/shapes.json` 声明 `cmd.json` / `out.json` / `heartbeat.json` / `file` / `cache_branch` 该有什么字段；`hub check` 只把声明面与当前读数并排呈现，判定由第三方检查侧复算，不写回本包。
+
+**两个实测坑**：`rate_limit` 是 `api.github.com` 根端点，不是 `/repos/<repo>/rate_limit`（后者 404）；contents API 在刚 PUT 后可能短暂返回旧 sha 导致下一次 PUT 409，故 `cmd.json` 提交带 cache-buster 且 409 重试 4 次。cancel 返回 `{}` 也算成功。
+
+**边界**：`send` 上限 1 MiB；`steps` 不提供交互 TTY；心跳与读数都是覆盖式形状，会话结束即弃。`__put` 大文件仍走 orphan 强推并读完即回收。
