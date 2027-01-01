@@ -20,7 +20,7 @@ du -sh <目录>           # 装配体积粗读
 
 ## 验算
 - 持久层文件数在装配前后不增长（除最终那一个）；
-- `hub status` 两次复跑 sha 前 12 位相同；
+- `loom status` 两次复跑 sha 前 12 位相同；
 - `git status` 干净，无 garbage。
 
 ## 判据位置
