@@ -127,7 +127,7 @@ $LOOM work-cache show > /tmp/it11w 2>&1
 has /tmp/it11w "后端 main 注册" "work-cache show 并排读数"
 
 echo "[10] workspace 映射（config 内嵌，不用每次指定）"
-$LOOM workspace . 'cargo build' > /tmp/it12 2>&1
+$LOOM workspace src 'cargo build' > /tmp/it12 2>&1
 has /tmp/it12 "归属       rust-build" "cwd+cmd 双条件命中 rust-build"
 $LOOM workspace . 'sleep 3' > /tmp/it12b 2>&1
 has /tmp/it12b "归属       main" "未命中回落 default"
