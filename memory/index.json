@@ -2,7 +2,7 @@
   "schema": "hub-memory-index/1",
   "note": "极轻索引，可全读；条目按需展开。追加式，只做记录，不立法",
   "status_enum": "open, pending, tbd, closed",
-  "weights_note": "w = 状态 + topic 匹配 + LRU 访问 + 新近；由本表给出，不写进 hub",
+  "weights_note": "w = 状态 + topic 匹配 + LRU 访问 + 新近；由本表给出，不写进 loom",
   "w_open": 3,
   "w_pending": 4,
   "w_tbd": 2,
