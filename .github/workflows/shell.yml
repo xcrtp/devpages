@@ -86,7 +86,7 @@ jobs:
           POLL = max(0.1, int(os.environ["POLL_MS"]) / 1000)
           IDLE = int(os.environ["IDLE_MIN"]) * 60
 
-          def req(path, method="GET", body=None, etag=None):
+          def req(path, method="GET", body=None, etag=None, long=False):
               url = API + path + "?ref=" + BRANCH if "?" not in path else API + path
               h = {"Authorization": "Bearer " + TOKEN,
                    "Accept": "application/vnd.github+json",
@@ -96,7 +96,7 @@ jobs:
               if data: h["Content-Type"] = "application/json"
               r = urllib.request.Request(url, data=data, headers=h, method=method)
               try:
-                  with urllib.request.urlopen(r, timeout=20) as x:
+                  with urllib.request.urlopen(r, timeout=300 if long else 20) as x:
                       return x.status, dict(x.headers), x.read()
               except urllib.error.HTTPError as e:
                   return e.code, dict(e.headers), e.read()
@@ -108,11 +108,14 @@ jobs:
               return etag, None
 
           def put_content(path, obj):
+              return put_bytes(path, json.dumps(obj, ensure_ascii=False).encode())
+
+          def put_bytes(path, raw):
               code, _, b = req(path, method="GET")
-              body = {"message": "out: shape", "branch": BRANCH,
-                      "content": base64.b64encode(json.dumps(obj, ensure_ascii=False).encode()).decode()}
+              body = {"message": "put: shape", "branch": BRANCH,
+                      "content": base64.b64encode(raw).decode()}
               if code == 200: body["sha"] = json.loads(b)["sha"]
-              c, _, r = req(path, method="PUT", body=body)
+              c, _, _ = req(path, method="PUT", body=body, long=True)
               return c == 200 or c == 201
 
           etag, last_nonce, deadline = "", "", time.time() + IDLE
@@ -127,19 +130,38 @@ jobs:
                       t0 = time.time()
                       env = dict(os.environ); env.update(d.get("env") or {})
                       cwd = os.path.join(os.getcwd(), d.get("cwd") or ".")
-                      try:
-                          p = subprocess.run(d["cmd"], shell=True, cwd=cwd, env=env,
-                                             capture_output=True, text=True,
-                                             timeout=d.get("timeout", 60))
-                          rc, out, err = p.returncode, p.stdout, p.stderr
-                      except subprocess.TimeoutExpired as e:
-                          rc, out, err = 124, e.stdout or "", "timeout"
+                      rc, out, err = 0, "", ""
+                      if d.get("cmd"):
+                          try:
+                              p = subprocess.run(d["cmd"], shell=True, cwd=cwd, env=env,
+                                                 capture_output=True, text=True,
+                                                 timeout=d.get("timeout", 900))
+                              rc, out, err = p.returncode, p.stdout, p.stderr
+                          except subprocess.TimeoutExpired as e:
+                              rc, out, err = 124, e.stdout or "", "timeout"
                       sha = subprocess.run(["bash","-c","sha256sum ./zela-bin | cut -c1-12"],
                                            capture_output=True, text=True).stdout.strip()
                       rd = {"schema": "hub-cmd-readout/1", "nonce": last_nonce,
                             "exit_code": rc, "stdout": out[-8000:], "stderr": err[-2000:],
                             "elapsed_ms": int((time.time()-t0)*1000),
                             "bin_sha12": sha, "runner": os.environ.get("RUNNER_OS","")}
+                      # 特殊形状 put：执行命令后把指定文件回传到会话分支的 file 路径。
+                      put = d.get("put")
+                      if put and rc == 0:
+                          fp = put if os.path.isabs(put) else os.path.join(cwd, put)
+                          if os.path.isfile(fp):
+                              raw = open(fp, "rb").read()
+                              import hashlib
+                              ok_put = put_bytes("file", raw)
+                              rd["put_name"] = os.path.basename(put)
+                              rd["put_size"] = len(raw)
+                              rd["put_sha12"] = hashlib.sha256(raw).hexdigest()[:12]
+                              rd["put_written"] = ok_put
+                              rd["elapsed_ms"] = int((time.time()-t0)*1000)
+                              print(f"回传 {rd['put_name']} {len(raw)} 字节 写回={ok_put}", flush=True)
+                          else:
+                              rc = 2; rd["exit_code"] = rc
+                              rd["put_error"] = f"找不到 {fp}"
                       ok = put_content("out.json", rd)
                       print(f"执行 {last_nonce} 用时 {rd['elapsed_ms']} ms 写回={ok}", flush=True)
                       deadline = time.time() + IDLE

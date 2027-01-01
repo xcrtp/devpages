@@ -24,7 +24,7 @@
 hub remote-build <项目>   # workflow_dispatch，本地不编译
 hub cache-get             # 按 artifact 名 + key 提示取回到 bin/
 ```
-`remote-build.yml` 只有一路产物：**独立缓存分支**——orphan 提交只含一份二进制，强推到 `cache/zela-bin`，实体经 `api.github.com` 的 `contents/raw` 读写。取回后 `hub cache-drop` 删 ref，不留历史、不回填。
+`remote-build.yml` 的产物是**独立缓存分支**——orphan 提交只含一份二进制，强推到 `cache/zela-bin`，实体经 `api.github.com` 的 `contents/raw` 读写。它归位为「无值守会话时的一次性编译」备用通道；默认产物通道是值守的 `__put` 回传（见下）。
 
 不上传 Actions 工件：工件下载会 302 到白名单外 Azure blob 域，`cache-get` 也不消费它。此前积累的冗余 `zela-bin` / `hub-bin` 工件已清理，只留 Pages 部署自身的 `github-pages` 工件（18 个，合计约 0.5 MiB）。这省下共享的 500 MB 工件配额，也避免"看着有产物其实取不到"的假成功。
 
@@ -107,6 +107,30 @@ hub shell-drop [名]         # 用完即弃
 
 **形状**：`cmd.json` 是结构化声明（nonce、cmd、cwd、env、timeout），`out.json` 是读数（nonce、exit_code、stdout、stderr、elapsed_ms、bin_sha12）。nonce 去重保证同一命令不重复执行，也防止读到上一次回执。会话分支独立、强推可弃，与主分支零静态引用。
 
-**成本**：启动一次约 105 秒（编译准备，可命中 target 缓存），之后只付空闲 runner 时长。相比每次 dispatch 固定 12–15 秒开销，超过约 8 条命令即回本；且免去每轮 45 MiB 传输。
+**成本**：启动一次约 105 秒（编译准备，可命中 target 缓存），之后只付空闲 runner 时长。相比每次 dispatch 固定 12–15 秒开销，超过约 8 条命令即回本；二进制不随包，免去每轮 45 MiB 传输。
 
-**边界**：不是交互 TTY，无流式输出、无 Ctrl-C；命令超时默认 60 秒，长编译仍走 `remote-build`。空闲 20 分钟自退，`shell-drop` 显式回收分支；主分支 workflow 更新对已启动 run 不生效。判定读数在 `out.json`，不由值守进程自己裁定。
+**边界**：不是交互 TTY，无流式输出、无 Ctrl-C；命令形状里 timeout 默认 900 秒，长编译可直接走 `hub run`，`remote-build` 归位为备用。空闲 20 分钟自退，`shell-drop` 显式回收分支；主分支 workflow 更新对已启动 run 不生效。判定读数在 `out.json`，不由值守进程自己裁定。
+
+## 文件回传（`__put` 特殊命令）
+
+原先「单独跑一个 dispatch → 强推独立分支 → `hub cache-get` 取回」归位为备用。默认链路是：在值守 Shell 里执行命令生成文件，再用一个特殊命令让值守把文件回传给 hub。编译也走 `hub run`（命令 timeout 放宽到 900 秒，编译缓存已命中时 46 秒）。
+
+```
+hub run 'cargo build --release ...'        # 值守内生成/更新产物
+hub run '__put zela-bin'                  # 特殊命令：告诉值守回传
+hub get <远端文件> [本地名]               # 同形状的人用入口
+```
+
+**形状**：`cmd.json` 多一个 `put` 字段即成为特殊命令；值守看到它就不执行 shell（`cmd` 为空），改为读文件、把原始字节 base64 写到会话分支的 `file` 路径，`out.json` 回执带 `put_name` / `put_size` / `put_sha12` / `put_written`。hub 收到同 nonce 回执后，经 `contents/raw` 读回 `file`，比对 sha12 不符就带理由拒收，一致才落到 `bin/`。
+
+```
+cmd.json   { nonce, cmd: "", put: "zela-bin", timeout: 900 }
+file       原始字节（base64 承载）
+out.json   { nonce, exit_code, put_size, put_sha12, put_written }
+```
+
+**判据**：回执 `exit_code=0`、`put_sha12` 与读回字节一致、本地落地体积等于 `put_size`。通道仍是 `api.github.com`，不经过工件 blob 域；`cmd.json` / `file` / `out.json` 都是覆盖式形状，会话分支用完由 `hub shell-drop` 回收。
+
+**包形状**：`bin/zela-bin` 不随包。需要本地副本才 `hub get zela-bin`；日常跑命令用 `hub run './zela-bin ...'`，二进制留在 runner 上。`cache-get` 归位为 `hub get zela-bin` 的别名；独立分支与 `cache-drop` 仅在备用通道触发过时才有用。
+
+**边界**：回传大文件走 contents API 的 base64 承载，单文件实用上限约 75 MiB；当前 zela 静态二进制 45 MiB 在限内。超过就改走独立分支强推，不再塞进 contents。

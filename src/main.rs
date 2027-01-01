@@ -402,28 +402,8 @@ fn patch_submit(path: &str) {
     println!("下一步: 核 patches/index.json 的 base_sha，再 hub remote-build zela {}", name);
 }
 
-/// 按 artifact 名 + cache_key 匹配取回，不再是"第一条工件"。
-fn cache_get() {
-    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
-    let cfg = read("bin/cache.json");
-    let branch = { let b = json_str(&cfg, "cache_branch"); if b.is_empty() { "cache/zela-bin".into() } else { b } };
-    let file = { let f = json_str(&cfg, "cache_file"); if f.is_empty() { "zela-bin".into() } else { f } };
-    let path = format!("contents/{}?ref={}", file, branch);
-    // 只经 api.github.com，带 raw 媒体类型；不跟随到 blob 域。
-    let Some(bytes) = api_raw(&path) else { println!("❌ 取不到 {} 上的 {}；先 hub remote-build zela", branch, file); return; };
-    // 形状准入：ELF 可执行文件；不是就带理由拒收，不留坏文件。
-    if !bytes.starts_with(b"\x7fELF") {
-        let why = String::from_utf8_lossy(&bytes[..bytes.len().min(160)]).into_owned();
-        println!("❌ 拒收：{} 上的 {} 不是 ELF（可能分支不存在或媒体类型不对）", branch, file);
-        println!("   远端返回: {}", why.trim());
-        return;
-    }
-    let dst = root().join("bin").join(&file);
-    if fs::write(&dst, &bytes).is_err() { println!("❌ 写入失败: {}", dst.display()); return; }
-    println!("✅ 已取回 {} → {}（{} 字节，sha12 {}）", branch, dst.display(), bytes.len(), hex6(&bytes));
-    println!("   通道: api.github.com contents/raw，未经过工件 blob 域");
-    println!("   用完即弃: hub cache-drop");
-}
+/// 取回归位：不再单独跑 dispatch + 独立分支，统一由值守 put 通道回传。
+fn cache_get() { shell_get("zela-bin", "zela-bin"); }
 
 /// 用完即弃：删掉独立缓存分支的 ref，不留历史、不回填。
 fn cache_drop() {
@@ -504,50 +484,102 @@ fn shell_open(s: &str) {
 }
 
 /// 提交命令形状并等读数。项目无关的留在沙箱，项目相关短命令走这里。
-fn shell_run(cmd: &str, cwd: &str) {
-    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
-    let s = session();
-    let br = shell_branch(&s);
-    let nonce = {
-        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos().to_string()).unwrap_or_default();
-        hex6(format!("{}{}", cmd, t).as_bytes())
-    };
-    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"{}\",\"cwd\":\"{}\",\"timeout\":60}}",
-        nonce, esc(cmd), esc(cwd));
+fn shell_nonce(seed: &str) -> String {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos().to_string()).unwrap_or_default();
+    hex6(format!("{}{}", seed, t).as_bytes())
+}
+
+/// 提交命令形状到会话分支，等到同 nonce 的读数。命令与回传共用这一条通道。
+fn shell_submit(shape: &str) -> Option<String> {
+    let br = shell_branch(&session());
+    let nonce = json_str(shape, "nonce");
     let existing = api("GET", &format!("contents/cmd.json?ref={}", br), None)
         .map(|x| json_str(&x, "sha")).unwrap_or_default();
     let extra = if existing.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", existing) };
     let body = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
         nonce, b64_encode(shape.as_bytes()), br, extra);
-    let t0 = std::time::Instant::now();
     match api("PUT", "contents/cmd.json", Some(&body)) {
         Some(x) if x.contains("\"content\"") => {},
-        Some(x) => { println!("提交命令失败: {}", x.trim()); return; },
-        None => { println!("❌ 提交命令失败（会话分支可能不存在）"); return; }
+        Some(x) => { println!("提交命令失败: {}", x.trim()); return None; },
+        None => { println!("❌ 提交命令失败（会话分支可能不存在）"); return None; }
     }
-    // 轮询 out.json 直到 nonce 匹配；ETag 条件请求也可，但短命令往返次数有限。
     let path = format!("contents/out.json?ref={}", br);
-    let mut readout: Option<String> = None;
-    for _ in 0..300 {
+    for _ in 0..900 {
         if let Some(b) = api_raw(&path) {
             let t = String::from_utf8_lossy(&b).into_owned();
-            if json_str(&t, "nonce") == nonce { readout = Some(t); break; }
+            if json_str(&t, "nonce") == nonce { return Some(t); }
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
-    let Some(t) = readout else { println!("❌ 值守未在 60s 内回执（会话未启动或已空闲退出）"); return; };
+    None
+}
+
+/// 项目相关短命令走值守 runner。
+/// `__put <文件>` 是特殊命令：让值守把该文件回传给 hub，不执行 shell。
+fn shell_run(cmd: &str, cwd: &str) {
+    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    if let Some(rest) = cmd.strip_prefix("__put ") {
+        return shell_get(rest.trim(), "");
+    }
+    let br = shell_branch(&session());
+    let nonce = shell_nonce(cmd);
+    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"{}\",\"cwd\":\"{}\",\"timeout\":900}}",
+        nonce, esc(cmd), esc(cwd));
+    let t0 = std::time::Instant::now();
+    let Some(t) = shell_submit(&shape) else { println!("❌ 值守未在 180s 内回执（会话未启动或已空闲退出）"); return; };
     println!("## hub run — {}（{}）\n", cmd, br);
     println!("exit_code   {}", json_scalar(&t, "exit_code"));
     println!("elapsed_ms  {}（runner 内）", json_scalar(&t, "elapsed_ms"));
     println!("往返        {} ms（含提交、轮询、写回）", t0.elapsed().as_millis());
     println!("bin_sha12   {}", json_scalar(&t, "bin_sha12"));
     println!("runner      {}", json_scalar(&t, "runner"));
-    // stdout 字段含转义换行，做一次还原再打印
     let out = json_str(&t, "stdout").replace("\\n", "\n").replace("\\\"", "\"");
     let err = json_str(&t, "stderr").replace("\\n", "\n");
     if !out.trim().is_empty() { println!("\n--- stdout ---\n{}", out.trim_end()); }
     if !err.trim().is_empty() { println!("\n--- stderr ---\n{}", err.trim_end()); }
+    if !json_str(&t, "put_error").is_empty() { println!("\n回传失败: {}", json_str(&t, "put_error")); }
+}
+
+/// 特殊命令的读数侧：从会话分支的 file 形状取回实体，形状准入后落到 bin/。
+fn shell_get(remote: &str, local: &str) {
+    if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
+    if remote.is_empty() { println!("用法: hub get <远端文件> [本地名]"); return; }
+    let br = shell_branch(&session());
+    let nonce = shell_nonce(&format!("put:{}", remote));
+    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":900,\"put\":\"{}\"}}",
+        nonce, esc(remote));
+    let t0 = std::time::Instant::now();
+    let Some(t) = shell_submit(&shape) else { println!("❌ 值守未回执；先 hub shell 开会话"); return; };
+    if json_scalar(&t, "exit_code") != "0" {
+        println!("❌ 值守拒绝回传: {}", json_str(&t, "put_error"));
+        return;
+    }
+    let Some(bytes) = api_raw(&format!("contents/file?ref={}", br)) else {
+        println!("❌ 取不到 {} 上的 file 形状", br); return;
+    };
+    let got = hex6(&bytes);
+    let expect = json_str(&t, "put_sha12");
+    if !expect.is_empty() && got != expect {
+        println!("❌ 拒收：sha12 {} 与读数 {} 不符，删除坏文件", got, expect);
+        return;
+    }
+    let name = if local.is_empty() {
+        Path::new(remote).file_name().unwrap_or_default().to_string_lossy().into_owned()
+    } else { local.to_string() };
+    if name.is_empty() { println!("❌ 本地名为空"); return; }
+    let dst = root().join("bin").join(&name);
+    if fs::write(&dst, &bytes).is_err() { println!("❌ 写入失败: {}", dst.display()); return; }
+    let magic = if bytes.starts_with(b"\x7fELF") { "ELF" }
+        else if bytes.starts_with(b"PK\x03\x04") { "zip" }
+        else if bytes.starts_with(b"{") || bytes.starts_with(b"[") { "json/文本" }
+        else { "字节流" };
+    println!("## hub get — {}（{}）\n", remote, br);
+    println!("通道      值守 put → 会话分支 file → api.github.com contents/raw");
+    println!("形状      {} / {} 字节 / sha12 {}", magic, bytes.len(), got);
+    println!("读数      put_sha12 {} / put_size {}", expect, json_scalar(&t, "put_size"));
+    println!("落地      {}", dst.display());
+    println!("往返      {} ms", t0.elapsed().as_millis());
 }
 
 fn shell_drop(s: &str) {
@@ -577,10 +609,12 @@ fn pack(out: &str) {
 fn usage() {
     println!("hub — 自包含包管理器\n\
 用法:\n  hub brief                 会话开场最小上下文\n  hub context <zela|tela>    项目上下文回复\n  hub skill [名]             渐进式披露（无参列索引）\n  hub status                 包完整性读数（sha 前 12 位）\n  hub doctor                 环境、子模块与同步后端复核\n  hub peers                  Agent 形状只读发现\n  hub branch <名>            建立隔离远程分支\n  hub sync [分支]            提交形状声明做 Agent 交流\n  hub remote-build <项目> [patch]  触发远程编译（可叠加 patch）
-  hub patch <本地.patch>      提交 patch 到同步后端\n  hub cache-get              经独立分支取回二进制到 bin/\n  hub cache-drop             用完即弃：删除独立缓存分支
+  hub patch <本地.patch>      提交 patch 到同步后端\n  hub cache-get              归位别名：经值守回传 zela-bin\n  hub cache-drop             用完即弃：删除独立缓存分支
   hub build-readout          读远端编译缓存读数
   hub shell [名]             开值守会话（默认 dev）
   hub run <命令> [cwd]        经值守 runner 跑短命令
+  hub run '__put <文件>'       特殊命令：让值守回传文件
+  hub get <远端文件> [本地名]   同 __put 的人用入口
   hub shell-drop [名]         删会话分支\n  hub pack <输出.zip>         重新打自包含包\n\
 环境: HUB_ROOT / HUB_TOKEN / HUB_REPO / HUB_AGENT");
 }
@@ -602,6 +636,7 @@ fn main() {
         Some("cache-drop") => cache_drop(),
         Some("build-readout") => build_readout(),
         Some("shell") => shell_open(a.get(1).map(|s| s.as_str()).unwrap_or("")),
+        Some("get") => shell_get(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or("")),
         Some("run") => shell_run(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or(".")),
         Some("shell-drop") => shell_drop(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("pack") => pack(a.get(1).map(|s| s.as_str()).unwrap_or("hub.zip")),
