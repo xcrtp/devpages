@@ -43,3 +43,11 @@ loom shell-drop             删会话分支并 cancel run
 ## 独立 Git 同步
 
 `loom git clone <url> [目录]` 在包外引入本地仓（默认 `--depth 1`，`LOOM_GIT_DEPTH` 可调），`.git` 不进 loom 包；`loom git status|push|pull [目录] [分支]` 做本地仓与远端的拓扑同步，方向显式，不做隐式自动同步。认证由 `http.extraHeader` 临时注入，明文不落盘、不进读数。
+
+## 模板独立来源寻址
+
+`loom.config.json` 的 `repository` 只管同步后端与编译值守；模板来源走 `loom template pull <owner/repo>@ref:path [名] [路径:角色,...]`，与 `LOOM_REPO` 解耦。浅克隆到易失层，按上游 `template.json` 的 `files(path, role, sha)` 抽形状（无 manifest 时按关注面白名单），落地 `templates/<名>`，`source` 写成可回溯的上游串。之后 `loom init <名>` / `loom adopt <名>` 走现有投影。
+
+解析顺序：本地目录 → 包内 `templates/<名>` → 同步后端 `template/<名>` 分支；本地优先，换 `LOOM_REPO` 不影响已有本地模板。拉取显式触发、不做隐式自动同步；上游 404 或断网带理由退化，静态层仍可用。拉来的内容不进 `checks/shapes.json`，判定仍由第三方检查侧复算。
+
+Skill 不另开写入口：Template 提供文件与 sha 声明，Skill 决定哪些文件按什么角色进索引；`skill` 索引由 manifest 生成，正文按 `reference` 取。Memory 不做自动合并，只读索引行，由人显式导入带来源的新条。
