@@ -1,0 +1,8 @@
+{
+  "schema": "hub-agent-shape/1",
+  "name": "loom",
+  "shape": "包 ------------ / 声明面 5754aef04551 / 项目指针 e5de96fc572f",
+  "repository": "xcrtp/devpages",
+  "reads": "status,doctor,skill,project",
+  "branch": "agent/loom"
+}
