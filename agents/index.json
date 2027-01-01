@@ -1,6 +1,6 @@
 {
   "schema": "hub-agent-index/1",
-  "agents": ["agent/hub", "agent/spec"],
+  "agents": ["agent/loom", "agent/spec"],
   "work": ["work/expressiveness"],
   "note": "形状索引，覆盖式；提交内容即交流，不记经历与裁决。"
 }
