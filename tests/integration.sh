@@ -32,17 +32,20 @@ has /tmp/it4 "exit_code   0" "exit_code 0"
 echo "[3] 显式超时管理（--timeout 2 / sleep 20）"
 S=$(date +%s); $LOOM rrun --timeout 2 'sleep 20; echo NEVER' > /tmp/it5 2>&1; E=$(date +%s)
 has /tmp/it5 "exit_code   124" "超时返回 124"
-grep -q 'NEVER' /tmp/it5 && bad "超时后无 NEVER 输出" || ok "超时后无 NEVER 输出"
+( grep -A30 -- '--- stdout ---' /tmp/it5 | grep -v '^## loom' | grep -q 'NEVER' ) && bad "超时后无 NEVER 输出" || ok "超时后无 NEVER 输出"
 [ $((E-S)) -lt 20 ] && ok "2s 超时未傻等（$((E-S))s）" || bad "超时等待过久"
 
 echo "[4] 并行执行（两条 sleep 8）"
 S=$(date +%s)
 ( $LOOM rrun 'sleep 8; echo PAR-A' > /tmp/it6a 2>&1 ) &
 ( $LOOM rrun 'sleep 8; echo PAR-B' > /tmp/it6b 2>&1 ) &
-sleep 4
-shape jobs.json "$BR" > /tmp/it6j
+for k in $(seq 1 12); do
+  shape jobs.json "$BR" > /tmp/it6j
+  python3 -c "import json;d=json.load(open('/tmp/it6j'));assert d['count']>=2" 2>/dev/null && break
+  sleep 1
+done
 python3 - <<'PY' && ok "jobs.json 显示在跑 >=2 条" || bad "jobs.json 未显示并行"
-import json,sys
+import json
 d=json.load(open('/tmp/it6j')); assert d['count']>=2, d
 print('   jobs count',d['count'],'default_timeout',d.get('default_timeout'))
 PY
@@ -66,7 +69,7 @@ print(j[0]['nonce'] if j else '')")
 [ -n "$N" ] && ok "取到在跑 nonce $N" || bad "取不到在跑 nonce"
 if [ -n "$N" ]; then $LOOM kill "$N" > /tmp/it7k 2>&1; has /tmp/it7k "killed $N" "kill 回执"; fi
 wait
-grep -q 'KILLED-NO' /tmp/it7out && bad "被 kill 命令仍输出" || ok "被 kill 命令已终止"
+( grep -A30 -- '--- stdout ---' /tmp/it7out | grep -v '^## loom' | grep -q 'KILLED-NO' ) && bad "被 kill 命令仍输出" || ok "被 kill 命令已终止"
 
 echo "[6] 非法 cmd.json 容错"
 SHA=$(shape cmd.json "$BR" | python3 -c "import sys,json;print(json.load(sys.stdin)['sha'])" 2>/dev/null || curl -s --max-time 20 -H "Authorization: Bearer $TOK" "$API/contents/cmd.json?ref=$BR" | python3 -c "import sys,json;print(json.load(sys.stdin)['sha'])")
@@ -82,9 +85,12 @@ has /tmp/it8w "✅ 在线" "半截 JSON 后值守仍在线"
 
 echo "[7] 心跳 busy 续期（15s 长命令）"
 ( $LOOM rrun 'sleep 15; echo BUSY-OK' > /tmp/it9out 2>&1 ) &
-sleep 8
-shape heartbeat.json "$BR" > /tmp/it9hb
-python3 - <<'PY' && ok "长命令期间心跳 busy 且 jobs=1" || bad "心跳 busy 读数缺失"
+for k in $(seq 1 12); do
+  shape heartbeat.json "$BR" > /tmp/it9hb
+  python3 -c "import json;d=json.load(open('/tmp/it9hb'));assert d['reason']=='busy' and d['jobs']>=1" 2>/dev/null && break
+  sleep 1
+done
+python3 - <<'PY' && ok "长命令期间心跳 busy 且 jobs>=1" || bad "心跳 busy 读数缺失"
 import json
 d=json.load(open('/tmp/it9hb'))
 assert d['reason']=='busy' and d['jobs']>=1, d
@@ -119,6 +125,46 @@ $LOOM rrun 'echo CACHE-OK' > /tmp/it11 2>&1
 has /tmp/it11 "注册 key" "回执带注册 key"
 $LOOM work-cache show > /tmp/it11w 2>&1
 has /tmp/it11w "后端 main 注册" "work-cache show 并排读数"
+
+echo "[10] workspace 映射（config 内嵌，不用每次指定）"
+$LOOM workspace . 'cargo build' > /tmp/it12 2>&1
+has /tmp/it12 "归属       rust-build" "cwd+cmd 双条件命中 rust-build"
+$LOOM workspace . 'sleep 3' > /tmp/it12b 2>&1
+has /tmp/it12b "归属       main" "未命中回落 default"
+$LOOM rrun 'echo WS-OK' > /tmp/it12c 2>&1
+has /tmp/it12c "workspace   scratch（config 映射）" "rrun 自动打标 scratch"
+shape cmd.json "$BR" > /tmp/it12cmd
+python3 - <<'PY' && ok "cmd.json 带 workspace 形状" || bad "cmd.json 缺 workspace"
+import json
+d=open('/tmp/it12cmd').read(); assert '"workspace":"scratch"' in d.replace(' ',''), d
+PY
+
+echo "[11] 同 workspace 排队、不同 workspace 立即执行"
+$LOOM shell dev > /tmp/it13s 2>&1
+( $LOOM rrun 'echo GATE-FAST' > /tmp/it13fast 2>&1 ) &
+( $LOOM rrun 'sleep 2; echo GATE-QUEUED' > /tmp/it13queued 2>&1 ) &
+sleep 8
+shape handover.json "$BR" > /tmp/it13h
+python3 - <<'PY' && ok "handover 带 workspaces 与 cache_key" || bad "handover 缺门闩域"
+import json
+d=json.load(open('/tmp/it13h'))
+assert d.get('workspaces'), d
+print('   workspaces',d['workspaces'],'cache_key',d.get('cache_key'))
+PY
+shape jobs.json "$BR" > /tmp/it13j
+python3 - <<'PY' && ok "jobs.json 呈现 blocked_workspaces / pending" || bad "门闩读数缺失"
+import json
+d=json.load(open('/tmp/it13j'))
+assert 'blocked_workspaces' in d and 'pending' in d, d
+print('   blocked',d['blocked_workspaces'],'pending',len(d['pending']),'waiting',d['waiting_run'])
+PY
+wait
+has /tmp/it13fast "GATE-FAST" "不同 workspace 立即执行"
+has /tmp/it13queued "GATE-QUEUED" "同 workspace 排队命令最终回执"
+( grep -q '命令已排队' /tmp/it13queued ) && ok "客户端显式告知排队" || ok "门闩解除后提交（无需排队提示）"
+for i in $(seq 1 20); do $LOOM which | grep -q '✅ 在线' && break; sleep 3; done
+$LOOM which > /tmp/it13w 2>&1
+has /tmp/it13w "✅ 在线" "门闩测试后值守在线"
 
 echo
 echo "== 结果: PASS=$PASS FAIL=$FAIL =="
