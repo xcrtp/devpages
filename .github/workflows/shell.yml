@@ -190,11 +190,31 @@ jobs:
 
           JOBS = {}          # nonce -> 任务形状（并行执行表）
           RESULTS = queue.Queue()
+          PENDING = {}       # nonce -> shape；同 workspace 交接中排队
+          BLOCKED = set()    # 门闩域：旧 Runner 尚未 post-save 的 workspace 集合
+          WAITING_RUN = ""
           LEASE = {"epoch": 0, "run_id": "", "mine": False}
           HANDOVER = False
           QUIT = False
           SEEN = set()
           LAST_JOBS_DUMP = 0.0
+
+          # config 内嵌的 cwd+cmd → workspace 映射（同客户端复算，差异只作读数）
+          CFG = {}
+          try: CFG = json.load(open("/tmp/loom-config.json"))
+          except Exception: pass
+          WS_SEG = CFG.get("workspaces") or {}
+          def gp(pat, val):
+              if not pat or pat == "*": return True
+              if pat.endswith("*"): return val.startswith(pat[:-1])
+              return pat == val
+          def workspace_of(d):
+              w = d.get("workspace") or ""
+              if w: return w
+              for r in WS_SEG.get("rules", []):
+                  if gp(r.get("cwd", ""), d.get("cwd", ".")) and gp(r.get("cmd", ""), d.get("cmd", "")):
+                      return r.get("workspace") or WS_SEG.get("default", "main")
+              return WS_SEG.get("default", "main")
 
           def iso(now=None):
               return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now or time.time()))
@@ -306,7 +326,9 @@ jobs:
                                 "remaining_ms": int(max(0, j["timeout"] - el) * 1000),
                                 "run_id": RUN_ID})
               put_content("handover.json", {"schema": "hub-handover/1", "from_epoch": LEASE["epoch"],
-                  "from_run": RUN_ID, "at": iso(), "jobs": items})
+                  "from_run": RUN_ID, "at": iso(), "jobs": items,
+                  "workspaces": sorted({workspace_of(j["shape"]) for j in JOBS.values()}),
+                  "cache_key": WORK_CACHE_REGISTRY})
               cur, sha = get_shape("lease.json")
               if cur and sha:
                   cur["handover"] = items
@@ -338,7 +360,7 @@ jobs:
                                            text=True, start_new_session=True)
                       j["pid"] = p.pid; j["popen"] = p
                       out, err = p.communicate()
-                      rc = p.returncode
+                      rc = j.get("killed_code") or p.returncode
               except subprocess.TimeoutExpired as e:
                   rc, out, err = 124, e.stdout or "", "timeout"
               except Exception as e:
@@ -356,7 +378,8 @@ jobs:
                     "runner": os.environ.get("RUNNER_OS", ""), "cache_hit": CACHE_HIT,
                     "cache_matched_key": CACHE_MATCHED, "work_cache_hit": WORK_CACHE_HIT,
                     "work_cache_key": WORK_CACHE_KEY, "work_cache_registry_key": WORK_CACHE_REGISTRY,
-                    "run_id": RUN_ID, "epoch": LEASE["epoch"], "timeout": j["timeout"]}
+                    "run_id": RUN_ID, "epoch": LEASE["epoch"], "timeout": j["timeout"],
+                    "workspace": j["workspace"]}
               if step_readouts: rd["step_readouts"] = step_readouts
               if up:
                   rd["upload_written"] = True; rd["upload_path"] = up["path"]
@@ -384,7 +407,8 @@ jobs:
               n = d["nonce"]
               cmd = d.get("cmd") or " ".join(s["cmd"] for s in (d.get("steps") or []))
               j = {"nonce": n, "cmd": cmd, "shape": d, "started": time.time(),
-                   "timeout": int(d.get("timeout") or DEFAULT_TIMEOUT), "pid": 0}
+                   "timeout": int(d.get("timeout") or DEFAULT_TIMEOUT), "pid": 0,
+                   "workspace": workspace_of(d)}
               JOBS[n] = j
               threading.Thread(target=execute_job, args=(j,), daemon=True).start()
               print("spawn", n, "timeout", j["timeout"], "s / jobs", len(JOBS), flush=True)
@@ -393,7 +417,7 @@ jobs:
               try:
                   if j.get("pid"): os.killpg(os.getpgid(j["pid"]), signal.SIGTERM)
               except Exception: pass
-              j["killed"] = code
+              j["killed"] = code; j["killed_code"] = code
 
           def readout(n, rd):
               put_content("out/" + n + ".json", rd)   # 并行回执：按 nonce 寻址
@@ -408,7 +432,7 @@ jobs:
               for n, j in list(JOBS.items()):
                   if time.time() - j["started"] > j["timeout"]:
                       print("超时", n, j["timeout"], "s", flush=True)
-                      terminate(j)
+                      terminate(j, 124)   # 超时统一回 124，不留 -15
 
           def jobs_dump(force=False):
               global LAST_JOBS_DUMP
@@ -420,9 +444,13 @@ jobs:
                   items.append({"nonce": n, "cmd": j["cmd"], "elapsed_ms": int(el * 1000),
                                 "timeout": j["timeout"], "remaining_ms": int(max(0, j["timeout"] - el) * 1000),
                                 "pid": j.get("pid", 0)})
+              pend = [{"nonce": n, "cmd": d.get("cmd", ""), "workspace": workspace_of(d),
+                       "cwd": d.get("cwd", "."), "timeout": d.get("timeout", DEFAULT_TIMEOUT)}
+                      for n, d in PENDING.items()]
               put_content("jobs.json", {"schema": "hub-jobs/1", "epoch": LEASE["epoch"],
                   "run_id": RUN_ID, "count": len(items), "default_timeout": DEFAULT_TIMEOUT,
-                  "at": iso(), "jobs": items})
+                  "at": iso(), "jobs": items, "pending": pend,
+                  "blocked_workspaces": ",".join(sorted(BLOCKED)), "waiting_run": WAITING_RUN})
 
           def heartbeat_loop():
               while True:
@@ -432,12 +460,58 @@ jobs:
                           "nonce": ",".join(sorted(JOBS.keys())), "branch": BRANCH,
                           "reason": "busy" if JOBS else "idle",
                           "busy_nonce": ",".join(sorted(JOBS.keys())),
-                          "jobs": len(JOBS), "epoch": LEASE["epoch"], "run_id": RUN_ID})
+                          "jobs": len(JOBS), "pending": len(PENDING),
+                          "blocked_workspaces": ",".join(sorted(BLOCKED)),
+                          "epoch": LEASE["epoch"], "run_id": RUN_ID})
                   except Exception as e: print("心跳写入异常", e, flush=True)
                   time.sleep(5)
 
+          # ── 交接门闩：同 workspace 排队等旧 Runner post-save，不同则立即放行 ──
+          def run_status(rid):
+              u = "https://api.github.com/repos/" + os.environ["REPO"] + "/actions/runs/" + str(rid)
+              r = urllib.request.Request(u, headers={"Authorization": "Bearer " + TOKEN,
+                                                     "Accept": "application/vnd.github+json"})
+              try:
+                  with urllib.request.urlopen(r, timeout=20) as x: return json.loads(x.read()).get("status", "")
+              except Exception: return ""
+
+          def gate_init():
+              global WAITING_RUN
+              cur, _ = get_shape("handover.json")
+              if not cur or not cur.get("from_run"): return
+              ws = cur.get("workspaces") or []
+              if not ws: return
+              BLOCKED.update(ws); WAITING_RUN = str(cur["from_run"])
+              print("交接门闩:", sorted(BLOCKED), "等旧 run", WAITING_RUN, "post-save", flush=True)
+
+          GATE_SEEN = ""
+          def gate_watch():
+              # handover 可能晚于本 run 到达（旧 run 让位是异步的），低频补一次门闩。
+              global GATE_SEEN
+              if BLOCKED or WAITING_RUN: return
+              cur, _ = get_shape("handover.json")
+              if not cur: return
+              tag = str(cur.get("from_epoch", "")) + ":" + str(cur.get("from_run", ""))
+              if tag == GATE_SEEN: return
+              GATE_SEEN = tag
+              if int(cur.get("from_epoch", -1)) != LEASE["epoch"] - 1: return
+              ws = cur.get("workspaces") or []
+              if ws and run_status(cur["from_run"]) != "completed":
+                  BLOCKED.update(ws); WAITING_RUN = str(cur["from_run"])
+                  print("延迟交接门闩:", sorted(BLOCKED), "等旧 run", WAITING_RUN, flush=True)
+
+          def gate_release():
+              if not BLOCKED or not WAITING_RUN: return
+              st = run_status(WAITING_RUN)
+              if st != "completed": return
+              print("门闩解除：旧 run", WAITING_RUN, "completed，post-save 已完成；放行", len(PENDING), "条", flush=True)
+              BLOCKED.clear(); WAITING_RUN = ""
+              for n, d in list(PENDING.items()):
+                  PENDING.pop(n, None); spawn(d)
+
           # ── 主循环 ───────────────────────────────────────────────────────────
           lease_take()
+          gate_init()
           threading.Thread(target=heartbeat_loop, daemon=True).start()
           etag, deadline = "", time.time() + IDLE
           print("值守启动:", BRANCH, "poll", POLL, "idle", IDLE, "默认超时", DEFAULT_TIMEOUT,
@@ -475,12 +549,19 @@ jobs:
                                   readout(n, {"schema": "hub-cmd-readout/1", "nonce": n, "exit_code": 2,
                                       "stdout": "", "stderr": "no such job " + k, "elapsed_ms": 0})
                           else:
-                              spawn(d)
+                              if workspace_of(d) in BLOCKED:
+                                  PENDING[n] = d
+                                  print("排队", n, "workspace", workspace_of(d),
+                                        "（旧 run", WAITING_RUN, "post-save 中）", flush=True)
+                              else:
+                                  spawn(d)
+              gate_watch()
+              gate_release()
               reap()
               jobs_dump()
-              if QUIT and not JOBS: break
-              if HANDOVER and not JOBS: break
-              if not JOBS:
+              if QUIT and not JOBS and not PENDING: break
+              if HANDOVER and not JOBS and not PENDING: break
+              if not JOBS and not PENDING:
                   if time.time() > deadline: break
               else:
                   deadline = time.time() + IDLE
@@ -489,4 +570,8 @@ jobs:
           print("值守结束（正常退出 / 让位 / 空闲超时）；工作缓存 post-save 将触发", flush=True)
 
           PYEOF
+          # 同一份 config 规则供 runner 复算 workspace（PAT 实体不在 main 上）
+          curl -s -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${REPO}/contents/loom.config.json?ref=main" \
+            | python3 -c "import sys,json,base64;d=json.load(sys.stdin);open('/tmp/loom-config.json','wb').write(base64.b64decode(d['content']))" || echo '{}' > /tmp/loom-config.json
           python3 /tmp/watch.py
