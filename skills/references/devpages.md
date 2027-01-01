@@ -51,3 +51,9 @@ loom shell-drop             删会话分支并 cancel run
 解析顺序：本地目录 → 包内 `templates/<名>` → 同步后端 `template/<名>` 分支；本地优先，换 `LOOM_REPO` 不影响已有本地模板。拉取显式触发、不做隐式自动同步；上游 404 或断网带理由退化，静态层仍可用。拉来的内容不进 `checks/shapes.json`，判定仍由第三方检查侧复算。
 
 Skill 不另开写入口：Template 提供文件与 sha 声明，Skill 决定哪些文件按什么角色进索引；`skill` 索引由 manifest 生成，正文按 `reference` 取。Memory 不做自动合并，只读索引行，由人显式导入带来源的新条。
+
+## 工作缓存注册与存活准入
+
+`loom work-cache [show|add <路径>|setup "<命令>"|del <值>|push]` 维护包根 `bin/work-cache.json`（覆盖式）：`paths` 是 runner 重启时要恢复的目录，`setup` 是恢复后执行的命令。每次变更自动覆盖式推到后端 main 的 `bin/work-cache.json`。值守 workflow 启动时读该形状，`actions/cache@v4` 按 `loom-work-<session>-<manifest sha12>` 恢复，job **正常结束**时由 post-save 落盘；cancel 不保存，所以 `loom shell-drop` 先发 `quit` 让值守正常退出，再 cancel 兜底并回收残留 in_progress run。
+
+`rrun` / `get` / `send` / `steps` 提交前先做心跳新鲜度准入（20s 阈值、带 cache-buster 防抖动）：值守不在线就带理由拒收，不提交、不傻等 180s；命令期间每 2s 复核一次，连续两次失联才早退。恢复命令与缓存读数写进 `out.json` 的 `work_cache_hit` / `work_cache_key`，由 `loom run` 呈现，不进 `checks/shapes.json`。
