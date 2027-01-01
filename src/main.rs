@@ -1470,8 +1470,8 @@ fn shell_which() {
     }
 }
 
-// ── 承载层自适应：单片 / 自动分片 / orphan 强推 ──────────────────────
-// 命令去向仍由人显式选（lrun 本地 / rrun 远端），这里只自适应「一份文件怎么送」。
+// ── 承载层：send 恒走 orphan 强推；分片仅保留为历史形状兼容 ───────
+// 命令去向仍由人显式选（lrun 本地 / rrun 远端）。
 
 fn part_size() -> usize {
     envv("PART_SIZE").and_then(|x| x.parse::<usize>().ok())
@@ -1534,72 +1534,28 @@ fn shell_send(local: &str, remote: &str) {
     } else { remote.to_string() };
     let total = hex6(&bytes);
     let t0 = std::time::Instant::now();
-    let n = bytes.len().div_ceil(part_size().max(1));
     println!("## loom send — {} → {}\n", local, dest);
     println!("体积        {} 字节 / sha12 {}", bytes.len(), total);
 
-    if bytes.len() > branch_limit() {
-        // 大档：orphan 强推 + runner 取回 + 读完回收（不塞 cmd.json）。
-        let br = format!("cache/{}-send", session());
-        let name = Path::new(&dest).file_name().unwrap_or_default().to_string_lossy().into_owned();
-        println!("档         分支（orphan 强推，{}）", br);
-        if !push_orphan(&br, &name, &bytes) { println!("❌ 强推失败"); return; }
-        // $GH_TOKEN / $REPO 由 runner 环境展开，明文不进 cmd.json。
-        let cmd = format!("git clone --depth 1 -b {} https://x-access-token:$GH_TOKEN@github.com/$REPO.git /tmp/loom-get-$$ && cp /tmp/loom-get-$$/{} {} && sha256sum {} | cut -c1-12",
-            br, name, dest, dest);
-        let mut ok = false;
-        if let Some(t) = submit_cmd(&cmd) {
-            let got = json_str(&t, "stdout").replace("\\n", "\n").trim().to_string();
-            println!("exit_code   {}", json_scalar(&t, "exit_code"));
-            ok = got == total;
-            if !ok { println!("❌ 拒收：runner sha12 {} 与本地 {} 不符", got, total); }
-        } else { println!("❌ 值守未回执"); }
-        match api("DELETE", &format!("git/refs/heads/{}", br), None) {
-            Some(x) if x.trim().is_empty() => println!("回收        ✅ 独立分支已删"),
-            _ => println!("回收        ⚠ 未删（可 loom cache-drop 兜底）"),
-        }
-        println!("写入        {}", if ok { "✅" } else { "❌" });
-        println!("往返        {} ms", t0.elapsed().as_millis());
-        return;
-    }
-
-    if n <= 1 {
-        let Some(t) = submit_upload(&dest, &bytes) else { println!("❌ 值守未回执；先 loom shell 开会话"); return; };
-        println!("档         单片（≤ {} 字节）", part_size());
-        print_send_readout(&t, &bytes);
-        println!("往返        {} ms", t0.elapsed().as_millis());
-        return;
-    }
-
-    // 中档：自动切片 + 序号 + 合并后总 sha 准入。
-    println!("档         自动分片 {} 片 × {} 字节", n, part_size());
-    let mut failed = String::new();
-    for i in 0..n {
-        let st = i * part_size(); let en = (st + part_size()).min(bytes.len());
-        match submit_upload(&part_name(&dest, i), &bytes[st..en]) {
-            Some(t) if json_scalar(&t, "upload_written") == "true" => {},
-            Some(t) => { failed = format!("第 {} 片写入失败（exit {}）", i, json_scalar(&t, "exit_code")); break; },
-            None => { failed = format!("第 {} 片未回执", i); break; },
-        }
-    }
-    if !failed.is_empty() {
-        println!("❌ {}", failed);
-        let cleanup = format!("rm -f {}.part*", dest);
-        let _ = submit_cmd(&cleanup);
-        println!("清理        ✅ 已删坏片，不做合并");
-        return;
-    }
-    let parts = (0..n).map(|i| part_name(&dest, i)).collect::<Vec<_>>().join(" ");
-    let merge = format!("cat {} > {} && rm -f {}.part* && sha256sum {} | cut -c1-12", parts, dest, dest, dest);
+    // 恒定稳定模式：orphan 强推独立分支 → runner 取回 → 读完回收。
+    // 不走分片：cmd.json 是热路径，片数越多越受心跳抖动与 409 重试影响。
+    let br = format!("cache/{}-send-{}", session(), &total[..6]);
+    let name = Path::new(&dest).file_name().unwrap_or_default().to_string_lossy().into_owned();
+    println!("档         分支（orphan 强推 / 无分片，{}）", br);
+    if !push_orphan(&br, &name, &bytes) { println!("❌ 强推失败"); return; }
+    // $GH_TOKEN / $REPO 由 runner 环境展开，明文不进 cmd.json。
+    let cmd = format!("git clone --depth 1 -b {} https://x-access-token:$GH_TOKEN@github.com/$REPO.git /tmp/loom-get-$$ && mkdir -p $(dirname {}) && cp /tmp/loom-get-$$/{} {} && rm -rf /tmp/loom-get-$$ && sha256sum {} | cut -c1-12",
+        br, dest, name, dest, dest);
     let mut ok = false;
-    match submit_cmd(&merge) {
-        Some(t) => {
-            let got = json_str(&t, "stdout").replace("\\n", "\n").trim().to_string();
-            println!("exit_code   {}", json_scalar(&t, "exit_code"));
-            ok = got == total;
-            if !ok { println!("❌ 拒收：合并 sha12 {} 与本地 {} 不符", got, total); }
-        },
-        None => println!("❌ 合并命令未回执"),
+    if let Some(t) = submit_cmd(&cmd) {
+        let got = json_str(&t, "stdout").replace("\\n", "\n").trim().to_string();
+        println!("exit_code   {}", json_scalar(&t, "exit_code"));
+        ok = got == total;
+        if !ok { println!("❌ 拒收：runner sha12 {} 与本地 {} 不符", got, total); }
+    } else { println!("❌ 值守未回执"); }
+    match api("DELETE", &format!("git/refs/heads/{}", br), None) {
+        Some(x) if x.trim().is_empty() => println!("回收        ✅ 独立分支已删"),
+        _ => println!("回收        ⚠ 未删（可 loom cache-drop 兜底）"),
     }
     println!("sha12       本地 {} / runner {}", total, if ok { total.to_string() } else { "不符".into() });
     println!("写入        {}", if ok { "✅" } else { "❌" });
@@ -2339,7 +2295,7 @@ fn usage() {
     loom check                  呈现判据声明与当前读数\n\
   项目注入与命令转发（不做自动分发）\n\
     loom clone <url> [目录]     远端仓库克隆 + 设当前项目\n\
-    loom send <本地> [远端路径]  上传文件（单片/自动分片/分支，自动选档）\n\
+    loom send <本地> [远端路径]  上传文件（orphan 强推 → runner 取回 → 回收，无分片）\n\
     loom git <status|push|pull|clone>  本地 Git 仓 ↔ 远程仓拓扑同步\n\
     loom work-cache [show|add|setup|del|push]  注册 runner 重启恢复的工作缓存\n\
     loom rrun [--long|--timeout N] <命令>  默认 90s，长命令须显式指定\n\
@@ -2481,6 +2437,7 @@ mod tests {
         assert_eq!(part_size(), 16 * 1024);
         assert_eq!(branch_limit(), 4 * 1024 * 1024);
         assert_eq!(wait_timeout(), 960);
+        // send 恒定走 orphan 强推，不再按 branch_limit 分档/分片。
     }
     #[test] fn access_bump_与_get() {
         let a = access_bump("", &["m1".into()]);
