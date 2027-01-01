@@ -125,8 +125,7 @@ fn b64_decode(s: &str) -> Vec<u8> {
 
 // ── API 通道 ────────────────────────────────────────────────────────
 // ── 持久配置：打包根目录 hub.config.json ────────────────────────────
-// repository / agent / PAT 文件路径 / Fingerprint(PAT 指纹) 钉在此处；
-// PAT 实体随本地包，但永不进远程仓。
+// repository / agent / PAT 文件路径钉在此处；PAT 实体随本地包，不进远程仓。
 
 fn cfg_path() -> PathBuf { root().join("hub.config.json") }
 fn cfg() -> String { read("hub.config.json") }
@@ -155,25 +154,6 @@ fn pat_file() -> String {
 }
 fn pat_path() -> PathBuf { root().join(pat_file()) }
 fn pat_bytes() -> Vec<u8> { fs::read(pat_path()).unwrap_or_default() }
-
-/// Fingerprint = PAT 内容的 sha12（不是秘密，可进远程；用于核对随包的是哪一枚凭证）。
-fn fingerprint_actual() -> String {
-    let b = pat_bytes();
-    if b.is_empty() { return "-".repeat(12); }
-    let t = String::from_utf8_lossy(&b);
-    hex6(t.trim().as_bytes())
-}
-fn fingerprint() -> String {
-    if let Ok(v) = env::var("HUB_FINGERPRINT") { if !v.is_empty() { return v; } }
-    let f = cfg_str("fingerprint");
-    if !f.is_empty() { f } else { fingerprint_actual() }
-}
-fn fingerprint_source() -> &'static str {
-    if env::var("HUB_FINGERPRINT").map(|v| !v.is_empty()).unwrap_or(false) { "env" }
-    else if !cfg_str("fingerprint").is_empty() { "hub.config.json" }
-    else { "实算（配置未钉）" }
-}
-fn fingerprint_ok() -> bool { cfg_str("fingerprint") == fingerprint_actual() }
 fn pat_source() -> &'static str {
     if env::var("HUB_TOKEN").map(|v| !v.is_empty()).unwrap_or(false) { "env HUB_TOKEN" }
     else if !pat_bytes().is_empty() { "随包 PAT 文件" }
@@ -188,17 +168,17 @@ fn token() -> String {
     String::from_utf8_lossy(&b).trim().to_string()
 }
 
-fn cfg_write(repository: &str, agent: &str, pf: &str, fp: &str) {
+fn cfg_write(repository: &str, agent: &str, pf: &str) {
     let note = {
         let n = cfg_str("note");
-        if n.is_empty() { "仓库、Agent、PAT 路径与 PAT 指纹持久在打包根目录；PAT 实体只随本地包，不进远程".to_string() } else { n }
+        if n.is_empty() { "仓库、Agent 与 PAT 路径持久在打包根目录；PAT 实体只随本地包，不进远程".to_string() } else { n }
     };
     let ov = {
         let n = cfg_str("env_override");
-        if n.is_empty() { "HUB_REPO / HUB_AGENT / HUB_PAT_FILE / HUB_FINGERPRINT / HUB_TOKEN 优先于本文件".to_string() } else { n }
+        if n.is_empty() { "HUB_REPO / HUB_AGENT / HUB_PAT_FILE / HUB_TOKEN 优先于本文件".to_string() } else { n }
     };
-    let txt = format!("{{\n  \"schema\": \"hub-config/1\",\n  \"repository\": \"{}\",\n  \"agent\": \"{}\",\n  \"pat_file\": \"{}\",\n  \"fingerprint\": \"{}\",\n  \"note\": \"{}\",\n  \"env_override\": \"{}\"\n}}\n",
-        esc(repository), esc(agent), esc(pf), esc(fp), esc(&note), esc(&ov));
+    let txt = format!("{{\n  \"schema\": \"hub-config/1\",\n  \"repository\": \"{}\",\n  \"agent\": \"{}\",\n  \"pat_file\": \"{}\",\n  \"note\": \"{}\",\n  \"env_override\": \"{}\"\n}}\n",
+        esc(repository), esc(agent), esc(pf), esc(&note), esc(&ov));
     match fs::write(cfg_path(), txt) {
         Ok(_) => println!("✅ 配置已覆盖式写回 {}", cfg_path().display()),
         Err(e) => println!("❌ 写配置失败: {}", e),
@@ -216,36 +196,23 @@ fn config_cmd(args: &[String]) {
             println!("agent       {}（生效: {}）", cfg_str("agent"), agent_name());
             println!("pat_file    {} → {}（{}）", cfg_str("pat_file"), pat_path().display(),
                 if pat_bytes().is_empty() { "❌ 文件缺失" } else { "✅ 在位" });
-            println!("fingerprint {}（生效: {} / 来源 {}）", cfg_str("fingerprint"), fingerprint(), fingerprint_source());
-            println!("实算        {}（PAT sha12）", fingerprint_actual());
-            println!("对齐        {}", if fingerprint_ok() { "✅ 钉值与随包 PAT 一致" } else { "⚠ 钉值与随包 PAT 不符" });
             println!("凭证来源    {}（明文不进读数、不进远程）", pat_source());
             println!("覆盖        {}", cfg_str("env_override"));
         },
         "set" => {
             let key = args.get(1).map(|s| s.as_str()).unwrap_or("");
             let val = args.get(2).cloned().unwrap_or_default();
-            if !matches!(key, "repository" | "agent" | "pat_file" | "fingerprint") || val.is_empty() {
-                println!("用法: hub config set <repository|agent|pat_file|fingerprint> <值>"); return;
+            if !matches!(key, "repository" | "agent" | "pat_file") || val.is_empty() {
+                println!("用法: hub config set <repository|agent|pat_file> <值>"); return;
             }
             let mut r = cfg_str("repository");
             let mut a = cfg_str("agent");
             let mut pf = cfg_str("pat_file");
-            let mut f = cfg_str("fingerprint");
-            match key {
-                "repository" => r = val, "agent" => a = val,
-                "pat_file" => pf = val, _ => f = val,
-            }
-            cfg_write(&r, &a, &pf, &f);
-            println!("repository={}  agent={}  pat_file={}  fingerprint={}", r, a, pf, f);
+            match key { "repository" => r = val, "agent" => a = val, _ => pf = val }
+            cfg_write(&r, &a, &pf);
+            println!("repository={}  agent={}  pat_file={}", r, a, pf);
         },
-        // 换 PAT 后一键把随包凭证的指纹钉回配置。
-        "pin" => {
-            let f = fingerprint_actual();
-            cfg_write(&cfg_str("repository"), &cfg_str("agent"), &cfg_str("pat_file"), &f);
-            println!("✅ 已钉 Fingerprint {}（随包 PAT 的 sha12）", f);
-        },
-        _ => println!("用法: hub config [show|set <repository|agent|pat_file|fingerprint> <值>|pin]"),
+        _ => println!("用法: hub config [show|set <repository|agent|pat_file> <值>]"),
     }
 }
 
@@ -385,8 +352,8 @@ fn brief() {
         .map(|s| s.trim_end_matches(".md").to_string()).collect::<Vec<_>>().join(" / "));
     println!("Memory:   {} 条（追加式，索引可全读）", mem_active(&mem_entries()).len());
     println!("同步后端: {}（多远程分支隔离，只作通道）", repo());
-    println!("Agent:       {} / PAT 文件 {}", agent_name(), pat_file());
-    println!("Fingerprint: {}（{}，{}）", fingerprint(), fingerprint_source(), if fingerprint_ok() { "✅ 对齐" } else { "⚠ 不符" });
+    println!("Agent:       {} / PAT 文件 {}（{}）", agent_name(), pat_file(),
+        if pat_bytes().is_empty() { "❌ 缺失" } else { "✅ 在位" });
     println!();
     println!("下一条: hub config | hub project | hub clone <url> | hub skill <名> | hub doctor");
 }
@@ -436,9 +403,7 @@ fn status() {
     for (p, label) in items { println!("{:<16} {}", label, hex_yes(p)); }
     println!("\n单二进制     {}", hex_yes("hub"));
     println!("根目录配置   {} / repository {} / agent {}", hex_yes("hub.config.json"), repo(), agent_name());
-    println!("PAT 文件     {} → {}", pat_file(), hex_yes(&pat_file()));
-    println!("Fingerprint  {}（{}）", fingerprint(), fingerprint_source());
-    println!("指纹对齐     {}", if fingerprint_ok() { "✅ 钉值与随包 PAT 一致" } else { "⚠ 钉值与随包 PAT 不符" });
+    println!("PAT 文件     {} → {}", pat_file(), if pat_bytes().is_empty() { "❌ 缺失" } else { "✅ 在位" });
     for d in ["skills/references","memory","checks","bin","contexts",".github/workflows"] {
         let n = fs::read_dir(root().join(d)).map(|it| it.filter_map(|e| e.ok()).count()).unwrap_or(0);
         println!("目录 {:<18} {} 项", d, n);
@@ -452,7 +417,6 @@ fn doctor() {
     println!("单二进制:   {}（hub，零依赖纯 std）", hex_yes("hub"));
     println!("持久配置:   {} / {} / agent {} / PAT {}",
         hex_yes("hub.config.json"), repo(), agent_name(), if pat_bytes().is_empty() { "❌ 缺失" } else { "✅ 在位" });
-    println!("Fingerprint {}（{}，{}）", fingerprint(), fingerprint_source(), if fingerprint_ok() { "✅ 对齐" } else { "⚠ 不符" });
     let mut skeleton = 0;
     for p in ["交付说明.md","回复规范.md","协作手册.md","skills/SKILL.md",
               "memory/index.json","checks/shapes.json",".github/workflows/shell.yml"] {
@@ -545,8 +509,8 @@ fn sync(branch_name: &str) {
     if token().is_empty() { eprintln!("缺 HUB_TOKEN（或 .hub_token）"); return; }
     let name = agent_name();
     let target = if branch_name.is_empty() { format!("agent/{}", name) } else { branch_name.to_string() };
-    let shape = format!("{{\n  \"schema\": \"hub-agent-shape/1\",\n  \"name\": \"{}\",\n  \"shape\": \"包 {} / 声明面 {} / 项目指针 {}\",\n  \"fingerprint\": \"{}\",\n  \"repository\": \"{}\",\n  \"reads\": \"status,doctor,skill,project\",\n  \"branch\": \"{}\"\n}}\n",
-        name, fingerprint(), sha12("checks/shapes.json"), sha12("bin/project.json"), fingerprint(), repo(), target);
+    let shape = format!("{{\n  \"schema\": \"hub-agent-shape/1\",\n  \"name\": \"{}\",\n  \"shape\": \"包 {} / 声明面 {} / 项目指针 {}\",\n  \"repository\": \"{}\",\n  \"reads\": \"status,doctor,skill,project\",\n  \"branch\": \"{}\"\n}}\n",
+        name, sha12("交付说明.md"), sha12("checks/shapes.json"), sha12("bin/project.json"), repo(), target);
     let content = b64_encode(shape.as_bytes());
     let path = format!("agents/{}.json", name);
     // 同路径已存在需带 sha 才能更新
@@ -1286,7 +1250,7 @@ fn usage() {
 用法:\n\
   开场与形状\n\
     hub brief                 会话开场最小上下文\n\
-    hub config [show|set|pin]  根目录持久配置（repository / agent / PAT 路径 / Fingerprint）\n\
+    hub config [show|set]     根目录持久配置（repository / agent / PAT 路径）\n\
     hub project               当前项目指针（覆盖式）\n\
     hub status                 包完整性读数\n\
     hub doctor                 单二进制与通道复核\n\
@@ -1317,7 +1281,7 @@ fn usage() {
     hub cache-drop             用完即弃：删除独立缓存分支\n\
     hub build-readout          读远端编译缓存读数\n\
     hub pack <输出.zip>        重新打自包含包\n\
-环境: HUB_ROOT / HUB_TOKEN / HUB_PAT_FILE / HUB_REPO / HUB_AGENT / HUB_FINGERPRINT / HUB_BRIEF_EVERY");
+环境: HUB_ROOT / HUB_TOKEN / HUB_PAT_FILE / HUB_REPO / HUB_AGENT / HUB_BRIEF_EVERY");
 }
 
 fn main() {

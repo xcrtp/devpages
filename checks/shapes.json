@@ -10,6 +10,6 @@
   "memory/entries.jsonl": "追加式一行一条：id, ts, agent, topic, status, summary, body, sha；close 事件 kind+ref 不改写原条",
   "bin/runtime.json": "覆盖式会话级：count, topic, access（id:n 列表）；易失，新会话归零",
   "bin/project.json": "覆盖式当前项目指针：schema, name, source, dir, injected_by, at；不含项目内容",
-  "hub.config.json": "根目录持久配置：schema, repository, agent, pat_file, fingerprint（PAT sha12）, note, env_override；不含凭证",
+  "hub.config.json": "根目录持久配置：schema, repository, agent, pat_file, note, env_override；不含凭证",
   ".hub_token": "PAT 文件：随本地包、由 pat_file 指向；不进远程仓、不进 git、不进读数"
 }

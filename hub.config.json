@@ -3,7 +3,6 @@
   "repository": "xcrtp/devpages",
   "agent": "hub",
   "pat_file": ".hub_token",
-  "fingerprint": "b6b6d2ac56a2",
-  "note": "仓库、Agent、PAT 路径与 PAT 指纹持久在打包根目录；PAT 实体只随本地包，不进远程",
-  "env_override": "HUB_REPO / HUB_AGENT / HUB_PAT_FILE / HUB_FINGERPRINT / HUB_TOKEN 优先于本文件"
+  "note": "仓库、Agent 与 PAT 路径持久在打包根目录；PAT 实体只随本地包，不进远程",
+  "env_override": "HUB_REPO / HUB_AGENT / HUB_PAT_FILE / HUB_TOKEN 优先于本文件"
 }
