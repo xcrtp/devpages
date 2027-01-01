@@ -4,7 +4,7 @@
 
 ## 定位
 
-根目录 `hub.config.json` 持久给出 `repository` 与 `fingerprint`；`hub config` 查看、`hub config set` 覆盖式改、`hub config pin` 钉实算指纹。env `HUB_REPO` / `HUB_FINGERPRINT` 可临时覆盖，不必每次指定。凭证不进包。
+根目录 `hub.config.json` 持久给出 `repository`、`agent`、`pat_file` 与 `fingerprint`（PAT 的 sha12）。PAT 实体随本地包、由 `pat_file` 指向，不进远程；`hub config` 查看、`hub config set` 覆盖式改、`hub config pin` 钉随包凭证的指纹。env `HUB_REPO` / `HUB_AGENT` / `HUB_PAT_FILE` / `HUB_FINGERPRINT` / `HUB_TOKEN` 可临时覆盖，不必每次指定，明文不进读数。
 
 远端仓库只作**传输与编译后端**：同步、Agent 发现、值守执行、二进制构建与缓存。多远程分支隔离工作流，通过提交仓库内容做 Agent 交流；不建 issue、不建 PR、不把协作过程的结论回填主干。
 

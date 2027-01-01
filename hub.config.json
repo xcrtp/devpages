@@ -1,7 +1,9 @@
 {
   "schema": "hub-config/1",
   "repository": "xcrtp/devpages",
-  "fingerprint": "08943b087cb2",
-  "note": "仓库与包身份指纹持久在打包根目录；凭证走 HUB_TOKEN / .hub_token，永不进包",
-  "env_override": "HUB_REPO / HUB_FINGERPRINT 优先于本文件；本文件优先于内置默认"
+  "agent": "hub",
+  "pat_file": ".hub_token",
+  "fingerprint": "b6b6d2ac56a2",
+  "note": "仓库、Agent、PAT 路径与 PAT 指纹持久在打包根目录；PAT 实体只随本地包，不进远程",
+  "env_override": "HUB_REPO / HUB_AGENT / HUB_PAT_FILE / HUB_FINGERPRINT / HUB_TOKEN 优先于本文件"
 }

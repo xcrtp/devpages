@@ -13,6 +13,6 @@
     "判据": "hub check",
     "存活": "hub which"
   },
-  "note": "包内不含任何项目二进制；编译在远端 runner 上进行，产物按需回传。索引只记当前形状与通道；仓库与指纹统一从根目录配置读取。",
-  "fingerprint": "由根目录 hub.config.json 的 fingerprint 给出"
+  "note": "包内不含任何项目二进制；编译在远端 runner 上进行，产物按需回传。索引只记当前形状与通道；仓库、Agent 与 PAT 指纹统一从根目录配置读取，PAT 实体不进远程。",
+  "fingerprint": "由根目录 hub.config.json 的 fingerprint 给出（PAT sha12，非秘密）"
 }
