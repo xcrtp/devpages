@@ -211,13 +211,23 @@ jobs:
               return put_bytes(path, json.dumps(obj, ensure_ascii=False).encode())
 
           def put_bytes(path, raw):
-              code, _, b = req(path, method="GET")
-              body = {"message": "put: shape", "branch": BRANCH,
-                      "content": base64.b64encode(raw).decode()}
-              if code == 200: body["sha"] = json.loads(b)["sha"]
-              c, _, r = req(path, method="PUT", body=body, long=True)
-              if c not in (200, 201): print("put_bytes 失败", c, r[:200], flush=True)
-              return c == 200 or c == 201
+              # 409 重试：客户端侧已有，runner 侧缺失会让回执偶发丢失，
+              # 而客户端以 nonce 为唯一收敛，就会一直等到上限。
+              for attempt in range(4):
+                  code, _, b = req(path + ("?n=" + str(time.time_ns()) if "?" not in path else "&n=" + str(time.time_ns())), method="GET")
+                  body = {"message": "put: shape", "branch": BRANCH,
+                          "content": base64.b64encode(raw).decode()}
+                  if code == 200: body["sha"] = json.loads(b)["sha"]
+                  c, _, r = req(path, method="PUT", body=body, long=True)
+                  if c in (200, 201): return True
+                  if c == 409 or b"is at " in r:
+                      print("put_bytes 409 重试", attempt + 1, flush=True)
+                      time.sleep(0.6 * (attempt + 1))
+                      continue
+                  print("put_bytes 失败", c, r[:200], flush=True)
+                  return False
+              print("put_bytes 失败：重试 4 次仍 409", flush=True)
+              return False
 
           # 大文件不塞 contents API 的 base64 承载，改走 orphan 强推。
           def put_via_branch(raw, name):
