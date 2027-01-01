@@ -1321,7 +1321,7 @@ fn shell_run(cmd: &str, cwd: &str) {
     let wk = json_str(&t, "work_cache_key");
     let reg = json_str(&t, "work_cache_registry_key");
     if !wh.is_empty() || !wk.is_empty() {
-        println!("工作缓存    hit {} / 当前 run 读到 {}", if wh.is_empty() { "-".into() } else { wh },
+        println!("工作缓存    hit {} / 当前 run 读到 {}", if wh.is_empty() { "-".into() } else { wh.clone() },
             if wk.is_empty() { "-".into() } else { wk.clone() });
     }
     if !reg.is_empty() {
