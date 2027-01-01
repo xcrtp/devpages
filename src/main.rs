@@ -1214,6 +1214,29 @@ fn hb_state() -> (bool, String) {
     }
 }
 
+/// 本地形状自检：半截 JSON 会让值守启动即崩，PUT 前先挡一道。
+fn shape_sane(shape: &str) -> bool {
+    let t = shape.trim();
+    if !t.starts_with('{') || !t.ends_with('}') { return false; }
+    if !t.contains("\"nonce\"") || !t.contains("\"schema\"") { return false; }
+    let mut bs = false; let mut braces = 0i32;
+    for c in t.chars() {
+        match c {
+            '"' if !bs => bs = true,
+            '"' if bs => bs = false,
+            '{' if !bs => braces += 1,
+            '}' if !bs => braces -= 1,
+            _ => {}
+        }
+        if braces < 0 { return false; }
+    }
+    !bs && braces == 0
+}
+
+fn wait_timeout() -> u64 {
+    envv("WAIT_TIMEOUT").and_then(|x| x.parse::<u64>().ok()).unwrap_or(960).clamp(30, 7200)
+}
+
 fn shell_submit(shape: &str) -> Option<String> {
     let br = shell_branch(&session());
     let (fresh, why) = hb_state();
@@ -1221,8 +1244,12 @@ fn shell_submit(shape: &str) -> Option<String> {
         println!("❌ 值守不在线（{}）；不提交、不傻等。先 loom shell {} 或 loom which 复核", why, session());
         return None;
     }
+    if !shape_sane(shape) {
+        println!("❌ cmd.json 形状自检未过（半截 JSON 会让值守启动即崩），拒绝 PUT");
+        return None;
+    }
     let nonce = json_str(shape, "nonce");
-    // contents API 在刚 PUT 过后可能短暂返回旧 sha，带 cache-bit + 409 重试。
+    // contents API 在刚 PUT 过后可能短暂返回旧 sha，带 cache-buster + 409 重试。
     let mut committed = false;
     for attempt in 0..4 {
         let bust = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
@@ -1243,28 +1270,28 @@ fn shell_submit(shape: &str) -> Option<String> {
         }
     }
     if !committed { println!("❌ 提交命令失败：cmd.json 形状被并发改写（重试 4 次仍 409）"); return None; }
+    // 唯一收敛：out.json.nonce == cmd.json.nonce。心跳停只作提示，不作为放弃条件
+    //（长命令期间 busy 由心跳线程的 reason 读数区分，不再误判成退出）。
     let path = format!("contents/out.json?ref={}", br);
-    let mut rounds = 0u32;
-    for _ in 0..900 {
+    let t0 = std::time::Instant::now();
+    let limit = std::time::Duration::from_secs(wait_timeout());
+    let mut hinted = false;
+    loop {
         if let Some(b) = api_raw(&path) {
             let t = String::from_utf8_lossy(&b).into_owned();
             if json_str(&t, "nonce") == nonce { return Some(t); }
         }
-        rounds += 1;
-        // 每 2s 复核一次心跳：值守意外挂掉就早退，不等满 180s。
-        if rounds % 10 == 0 {
-            let (ok, why) = hb_state();
-            if !ok {
-                // 连续两次复核，避开 contents API 的瞬时缓存抖动。
-                std::thread::sleep(std::time::Duration::from_millis(1500));
-                let (ok2, why2) = hb_state();
-                if !ok2 { println!("❌ 值守在命令期间失联（{} / {}）；停止等待", why, why2); return None; }
-            }
+        if t0.elapsed() > limit {
+            println!("❌ 回执等待上限 {}s（LOOM_WAIT_TIMEOUT 可调）；以 nonce 为准，命令可能仍在执行", wait_timeout());
+            return None;
+        }
+        if !hinted && t0.elapsed().as_secs() >= 25 {
+            let (_, why) = hb_state();
+            println!("ℹ 命令仍在等待回执（{}）；心跳只作提示，不放弃", why);
+            hinted = true;
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
-    println!("❌ 回执超时 180s（值守可能在长命令中）");
-    None
 }
 
 /// 项目相关短命令走值守 runner。
@@ -1283,7 +1310,7 @@ fn shell_run(cmd: &str, cwd: &str) {
     let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"{}\",\"cwd\":\"{}\",\"timeout\":900}}",
         nonce, esc(cmd), esc(cwd));
     let t0 = std::time::Instant::now();
-    let Some(t) = shell_submit(&shape) else { println!("❌ 命令未回执（见上方理由）"); return; };
+    let Some(t) = shell_submit(&shape) else { println!("❌ 命令未回执（见上方理由；以 nonce 为唯一收敛）"); return; };
     println!("## loom run — {}（{}）\n", cmd, br);
     println!("exit_code   {}", json_scalar(&t, "exit_code"));
     println!("elapsed_ms  {}（runner 内）", json_scalar(&t, "elapsed_ms"));
@@ -1292,9 +1319,16 @@ fn shell_run(cmd: &str, cwd: &str) {
     println!("runner      {}", json_scalar(&t, "runner"));
     let wh = json_scalar(&t, "work_cache_hit");
     let wk = json_str(&t, "work_cache_key");
+    let reg = json_str(&t, "work_cache_registry_key");
     if !wh.is_empty() || !wk.is_empty() {
-        println!("工作缓存    hit {} / key {}", if wh.is_empty() { "-".into() } else { wh },
+        println!("工作缓存    hit {} / 当前 run 读到 {}", if wh.is_empty() { "-".into() } else { wh },
             if wk.is_empty() { "-".into() } else { wk });
+    }
+    if !reg.is_empty() {
+        println!("注册 key    后端 main {}", reg);
+        if !wk.is_empty() && wk != reg {
+            println!("ℹ 注册已更新但与当前 run 不符；下次正常退出触发 post-save 后才落盘（cancel 不保存）");
+        }
     }
     if !json_scalar(&t, "compile_seconds").is_empty() {
         println!("编译读数    cache_hit {} / 耗时 {}s（会话内，无需 build-readout）",
@@ -1386,6 +1420,9 @@ fn shell_which() {
             }
             println!("last_nonce  {}", json_str(&t, "nonce"));
             println!("心跳形状    {}", json_str(&t, "schema"));
+            let reason = json_str(&t, "reason");
+            println!("值守状态    {}", if reason.is_empty() { "idle（旧形状）".into() } else { reason });
+            if reason.starts_with("busy") { println!("ℹ 忙中有心跳续期；不要 cancel，命令仍在执行"); }
         },
         None => {
             println!("值守        ⚠ 无心跳形状（会话未启动或已空闲退出）");
@@ -1995,7 +2032,17 @@ fn work_cache_cmd(a: &[String]) {
     for p in &paths { println!("  {}", p); }
     println!("恢复命令    {} 条", setups.len());
     for c in &setups { println!("  {}", c); }
-    println!("\nrunner 启动时按此形状 restore，job 正常结束时由 actions/cache post-save；cancel 不保存。");
+    let br = shell_branch(&session());
+    let run_key = api_raw(&format!("contents/out.json?ref={}", br))
+        .map(|b| json_str(&String::from_utf8_lossy(&b), "work_cache_key")).unwrap_or_default();
+    let main_key = api_raw("contents/bin/work-cache.json?ref=main")
+        .map(|b| hex6(&b)).unwrap_or_default();
+    println!("\n当前 run 读到   {}", if run_key.is_empty() { "-".into() } else { run_key.clone() });
+    println!("后端 main 注册  {}", if main_key.is_empty() { "-".into() } else { main_key.clone() });
+    if !run_key.is_empty() && !main_key.is_empty() && run_key != main_key {
+        println!("⚠ 两者不一致：注册已更新，但当前 run 用的是旧 key；下次正常退出 post-save 后才落盘。");
+    }
+    println!("runner 启动时按此形状 restore，job 正常结束时由 actions/cache post-save；cancel 不保存。");
 }
 
 /// 让值守正常退出（触发 actions/cache 的 post-save），不做 cancel。
@@ -2145,7 +2192,7 @@ fn usage() {
     loom cache-drop             用完即弃：删除独立缓存分支\n\
     loom build-readout          读远端编译缓存读数\n\
     loom pack <输出.zip>        重新打自包含包\n\
-环境: LOOM_ROOT / LOOM_TOKEN / LOOM_PAT_FILE / LOOM_REPO / LOOM_AGENT / LOOM_BRIEF_EVERY / LOOM_PART_SIZE / LOOM_BRANCH_LIMIT / LOOM_GIT_DEPTH");
+环境: LOOM_ROOT / LOOM_TOKEN / LOOM_PAT_FILE / LOOM_REPO / LOOM_AGENT / LOOM_BRIEF_EVERY / LOOM_PART_SIZE / LOOM_BRANCH_LIMIT / LOOM_GIT_DEPTH / LOOM_WAIT_TIMEOUT");
 }
 
 fn main() {
