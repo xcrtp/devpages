@@ -227,13 +227,21 @@ fn api(method: &str, path: &str, body: Option<&str>) -> Option<String> {
     if tk.is_empty() { return None; }
     let url = if path.starts_with("https://") { path.to_string() }
               else { format!("https://api.github.com/repos/{}/{}", repo(), path) };
-    let mut args: Vec<String> = vec!["-s","--max-time","40","-X",method,
+    let mut args: Vec<String> = vec!["-s","--max-time","120","-X",method,
         "-H",&format!("Authorization: Bearer {}",tk),
         "-H","Accept: application/vnd.github+json"].iter().map(|s| s.to_string()).collect();
-    if let Some(b) = body { args.push("-d".into()); args.push(b.to_string()); }
+    // body 从 stdin 给 curl：命令行单参数有 128 KiB 上限，大 base64 会 spawn 失败。
+    if body.is_some() { args.push("--data-binary".into()); args.push("@-".into()); }
     args.push(url.clone());
     let ref_args: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    match Command::new("curl").args(&ref_args).output() {
+    let mut ch = Command::new("curl").args(&ref_args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped())
+        .spawn().ok()?;
+    if let Some(b) = body {
+        if let Some(mut si) = ch.stdin.take() { let _ = si.write_all(b.as_bytes()); }
+    }
+    match ch.wait_with_output() {
         Ok(o) if o.status.success() => Some(String::from_utf8_lossy(&o.stdout).into_owned()),
         _ => None,
     }
@@ -1190,7 +1198,58 @@ fn shell_which() {
     }
 }
 
-/// 反向通道：本地文件 → 值守 runner。与 __put 对称。
+// ── 承载层自适应：单片 / 自动分片 / orphan 强推 ──────────────────────
+// 命令去向仍由人显式选（lrun 本地 / rrun 远端），这里只自适应「一份文件怎么送」。
+
+fn part_size() -> usize {
+    envv("PART_SIZE").and_then(|x| x.parse::<usize>().ok())
+        .unwrap_or(16 * 1024).clamp(1024, 1024 * 1024)
+}
+fn branch_limit() -> usize {
+    envv("BRANCH_LIMIT").and_then(|x| x.parse::<usize>().ok())
+        .unwrap_or(4 * 1024 * 1024).clamp(1024 * 1024, 64 * 1024 * 1024)
+}
+
+/// orphan 强推到独立分支：单 blob、无历史、用完回收。与 __put 大档同构。
+fn push_orphan(branch: &str, name: &str, data: &[u8]) -> bool {
+    let tk = token();
+    if tk.is_empty() { return false; }
+    let d = env::temp_dir().join(format!("loom-orphan-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    if fs::create_dir_all(&d).is_err() { return false; }
+    if fs::write(d.join(name), data).is_err() { return false; }
+    let g = |a: &[&str]| Command::new("git").args(a).current_dir(&d)
+        .output().map(|o| o.status.success()).unwrap_or(false);
+    g(&["init", "-q"]);
+    g(&["config", "user.name", "loom"]);
+    g(&["config", "user.email", "loom@local"]);
+    g(&["checkout", "-q", "--orphan", branch]);
+    g(&["add", name]);
+    if !g(&["commit", "-q", "-m", "shape: send"]) { return false; }
+    let url = format!("https://x-access-token:{}@github.com/{}.git", tk, repo());
+    g(&["remote", "add", "origin", &url]);
+    let ok = g(&["push", "-q", "--force", "origin", branch]);
+    let _ = fs::remove_dir_all(&d);
+    ok
+}
+
+fn submit_cmd(cmd: &str) -> Option<String> {
+    let nonce = shell_nonce(cmd);
+    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"{}\",\"cwd\":\".\",\"timeout\":900}}",
+        nonce, esc(cmd));
+    shell_submit(&shape)
+}
+
+fn submit_upload(dest: &str, data: &[u8]) -> Option<String> {
+    let nonce = shell_nonce(&format!("upload:{}:{}", dest, data.len()));
+    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":900,\"upload\":{{\"path\":\"{}\",\"content\":\"{}\"}}}}",
+        nonce, esc(dest), b64_encode(data));
+    shell_submit(&shape)
+}
+
+fn part_name(dest: &str, i: usize) -> String { format!("{}.part{}", dest, i) }
+
+/// 反向通道：本地文件 → 值守 runner。自动分档，用户不感知片。
 fn shell_send(local: &str, remote: &str) {
     if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
     if local.is_empty() { println!("用法: loom send <本地文件> [远端路径]"); return; }
@@ -1198,25 +1257,167 @@ fn shell_send(local: &str, remote: &str) {
         Ok(b) => b,
         Err(_) => match fs::read(local) { Ok(b) => b, Err(_) => { println!("❌ 读不到本地文件 {}", local); return; } }
     };
-    if bytes.len() > 1024 * 1024 {
-        println!("❌ 拒收：{} 字节超过 1 MiB 的 cmd.json 承载上限", bytes.len());
-        println!("   大文件请用独立分支通道，不塞命令形状。");
-        return;
-    }
     let dest = if remote.is_empty() {
         Path::new(local).file_name().unwrap_or_default().to_string_lossy().into_owned()
     } else { remote.to_string() };
-    let nonce = shell_nonce(&format!("send:{}:{}", local, dest));
-    let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":900,\"upload\":{{\"path\":\"{}\",\"content\":\"{}\"}}}}",
-        nonce, esc(&dest), b64_encode(&bytes));
+    let total = hex6(&bytes);
     let t0 = std::time::Instant::now();
-    let Some(t) = shell_submit(&shape) else { println!("❌ 值守未回执；先 loom shell 开会话"); return; };
+    let n = bytes.len().div_ceil(part_size().max(1));
     println!("## loom send — {} → {}\n", local, dest);
-    println!("exit_code     {}", json_scalar(&t, "exit_code"));
-    println!("upload        {} / {} 字节", json_str(&t, "upload_path"), json_scalar(&t, "upload_size"));
-    println!("sha12         本地 {} / runner {}", hex6(&bytes), json_str(&t, "upload_sha12"));
-    println!("写入          {}", if json_scalar(&t, "upload_written") == "true" { "✅" } else { "❌" });
-    println!("往返          {} ms", t0.elapsed().as_millis());
+    println!("体积        {} 字节 / sha12 {}", bytes.len(), total);
+
+    if bytes.len() > branch_limit() {
+        // 大档：orphan 强推 + runner 取回 + 读完回收（不塞 cmd.json）。
+        let br = format!("cache/{}-send", session());
+        let name = Path::new(&dest).file_name().unwrap_or_default().to_string_lossy().into_owned();
+        println!("档         分支（orphan 强推，{}）", br);
+        if !push_orphan(&br, &name, &bytes) { println!("❌ 强推失败"); return; }
+        // $GH_TOKEN / $REPO 由 runner 环境展开，明文不进 cmd.json。
+        let cmd = format!("git clone --depth 1 -b {} https://x-access-token:$GH_TOKEN@github.com/$REPO.git /tmp/loom-get-$$ && cp /tmp/loom-get-$$/{} {} && sha256sum {} | cut -c1-12",
+            br, name, dest, dest);
+        let mut ok = false;
+        if let Some(t) = submit_cmd(&cmd) {
+            let got = json_str(&t, "stdout").replace("\\n", "\n").trim().to_string();
+            println!("exit_code   {}", json_scalar(&t, "exit_code"));
+            ok = got == total;
+            if !ok { println!("❌ 拒收：runner sha12 {} 与本地 {} 不符", got, total); }
+        } else { println!("❌ 值守未回执"); }
+        match api("DELETE", &format!("git/refs/heads/{}", br), None) {
+            Some(x) if x.trim().is_empty() => println!("回收        ✅ 独立分支已删"),
+            _ => println!("回收        ⚠ 未删（可 loom cache-drop 兜底）"),
+        }
+        println!("写入        {}", if ok { "✅" } else { "❌" });
+        println!("往返        {} ms", t0.elapsed().as_millis());
+        return;
+    }
+
+    if n <= 1 {
+        let Some(t) = submit_upload(&dest, &bytes) else { println!("❌ 值守未回执；先 loom shell 开会话"); return; };
+        println!("档         单片（≤ {} 字节）", part_size());
+        print_send_readout(&t, &bytes);
+        println!("往返        {} ms", t0.elapsed().as_millis());
+        return;
+    }
+
+    // 中档：自动切片 + 序号 + 合并后总 sha 准入。
+    println!("档         自动分片 {} 片 × {} 字节", n, part_size());
+    let mut failed = String::new();
+    for i in 0..n {
+        let st = i * part_size(); let en = (st + part_size()).min(bytes.len());
+        match submit_upload(&part_name(&dest, i), &bytes[st..en]) {
+            Some(t) if json_scalar(&t, "upload_written") == "true" => {},
+            Some(t) => { failed = format!("第 {} 片写入失败（exit {}）", i, json_scalar(&t, "exit_code")); break; },
+            None => { failed = format!("第 {} 片未回执", i); break; },
+        }
+    }
+    if !failed.is_empty() {
+        println!("❌ {}", failed);
+        let cleanup = format!("rm -f {}.part*", dest);
+        let _ = submit_cmd(&cleanup);
+        println!("清理        ✅ 已删坏片，不做合并");
+        return;
+    }
+    let parts = (0..n).map(|i| part_name(&dest, i)).collect::<Vec<_>>().join(" ");
+    let merge = format!("cat {} > {} && rm -f {}.part* && sha256sum {} | cut -c1-12", parts, dest, dest, dest);
+    let mut ok = false;
+    match submit_cmd(&merge) {
+        Some(t) => {
+            let got = json_str(&t, "stdout").replace("\\n", "\n").trim().to_string();
+            println!("exit_code   {}", json_scalar(&t, "exit_code"));
+            ok = got == total;
+            if !ok { println!("❌ 拒收：合并 sha12 {} 与本地 {} 不符", got, total); }
+        },
+        None => println!("❌ 合并命令未回执"),
+    }
+    println!("sha12       本地 {} / runner {}", total, if ok { total.to_string() } else { "不符".into() });
+    println!("写入        {}", if ok { "✅" } else { "❌" });
+    println!("往返        {} ms", t0.elapsed().as_millis());
+}
+
+fn print_send_readout(t: &str, bytes: &[u8]) {
+    println!("exit_code   {}", json_scalar(t, "exit_code"));
+    println!("upload      {} / {} 字节", json_str(t, "upload_path"), json_scalar(t, "upload_size"));
+    println!("sha12       本地 {} / runner {}", hex6(bytes), json_str(t, "upload_sha12"));
+    println!("写入        {}", if json_scalar(t, "upload_written") == "true" { "✅" } else { "❌" });
+}
+
+// ── 独立 Git 命令：本地仓 ↔ 远程仓的拓扑同步 ─────────────────────────
+// 引入包外 .git（用户自己的仓），不进 loom 包；方向显式，不做隐式自动同步。
+
+fn git_out(dir: &str, args: &[&str]) -> Option<String> {
+    let mut a = vec!["-C", dir];
+    a.extend_from_slice(args);
+    Command::new("git").args(&a).output().ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+}
+
+fn git_auth_arg() -> String {
+    let basic = b64_encode(format!("x-access-token:{}", token()).as_bytes());
+    format!("http.extraHeader=Authorization: Basic {}", basic)
+}
+
+fn git_cmd(a: &[String]) {
+    let sub = a.first().map(|s| s.as_str()).unwrap_or("");
+    match sub {
+        "clone" => {
+            let url = a.get(1).map(|s| s.as_str()).unwrap_or("");
+            if url.is_empty() { println!("用法: loom git clone <url> [目录]"); return; }
+            let dir = a.get(2).cloned().unwrap_or_else(|| {
+                url.trim_end_matches('/').rsplit('/').next().unwrap_or("repo").trim_end_matches(".git").to_string()
+            });
+            let depth = envv("GIT_DEPTH").unwrap_or_else(|| "1".into());
+            let auth = git_auth_arg();
+            match Command::new("git").args(["-c", &auth, "clone", "--depth", &depth, url, &dir]).output() {
+                Ok(o) if o.status.success() => {
+                    println!("## loom git clone — 包外本地仓\n");
+                    println!("目录        {}", dir);
+                    println!("HEAD        {}", git_out(&dir, &["rev-parse", "--short", "HEAD"]).unwrap_or_default());
+                    println!("分支        {}", git_out(&dir, &["branch", "--show-current"]).unwrap_or_default());
+                    println!("深度        {}", depth);
+                    println!("\n包内不含此仓的 .git；后续 loom git status / push / pull <目录>。");
+                },
+                Ok(o) => println!("❌ clone 失败: {}", String::from_utf8_lossy(&o.stderr).trim()),
+                Err(e) => println!("❌ 本地没有 git: {}", e),
+            }
+        },
+        "status" => {
+            let dir = a.get(1).map(|s| s.as_str()).unwrap_or(".");
+            let head = git_out(dir, &["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+            let br = git_out(dir, &["branch", "--show-current"]).unwrap_or_default();
+            let dirty = git_out(dir, &["status", "--short"]).unwrap_or_default();
+            println!("## loom git status — {}\n", dir);
+            println!("本地 HEAD    {} / 分支 {}", if head.is_empty() { "❌ 不是 git 仓" } else { &head }, br);
+            println!("工作树      {}", if dirty.is_empty() { "✅ 干净".to_string() } else { format!("{} 行变动", dirty.lines().count()) });
+            if !br.is_empty() {
+                let r = api("GET", &format!("git/ref/heads/{}", br), None).unwrap_or_default();
+                let rsha = json_str(&r, "sha");
+                println!("远程 HEAD    {}", if rsha.is_empty() { "⚠ 未取到".into() } else { rsha[..7.min(rsha.len())].to_string() });
+                println!("对齐        {}", if !rsha.is_empty() && rsha.starts_with(&head) { "✅ 同 HEAD" } else { "⚠ 有差异（显式 push / pull）" });
+            }
+        },
+        "push" | "pull" => {
+            let dir = a.get(1).map(|s| s.as_str()).unwrap_or(".");
+            let br = a.get(2).cloned().unwrap_or_else(|| git_out(dir, &["branch", "--show-current"]).unwrap_or_default());
+            if br.is_empty() { println!("❌ 取不到分支；loom git {} <目录> <分支>", sub); return; }
+            let auth = git_auth_arg();
+            let mut args: Vec<String> = vec!["-C".into(), dir.into(), "-c".into(), auth];
+            if sub == "push" { args.extend(["push".into(), "origin".into(), br.clone()]); }
+            else { args.extend(["pull".into(), "--rebase".into(), "origin".into(), br.clone()]); }
+            let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+            match Command::new("git").args(&refs).output() {
+                Ok(o) if o.status.success() => {
+                    println!("## loom git {} — {} / {}\n✅ 完成", sub, dir, br);
+                    println!("HEAD        {}", git_out(dir, &["rev-parse", "--short", "HEAD"]).unwrap_or_default());
+                    let so = String::from_utf8_lossy(&o.stdout);
+                    if !so.trim().is_empty() { println!("{}", so.trim()); }
+                },
+                Ok(o) => println!("❌ {} 失败: {}", sub, String::from_utf8_lossy(&o.stderr).trim()),
+                Err(e) => println!("❌ 本地没有 git: {}", e),
+            }
+        },
+        _ => println!("用法: loom git <clone <url> [目录]|status [目录]|push [目录] [分支]|pull [目录] [分支]>"),
+    }
 }
 
 /// 串式命令：一份 steps 数组一次提交，只付一次往返。
@@ -1623,7 +1824,8 @@ fn usage() {
     loom check                  呈现判据声明与当前读数\n\
   项目注入与命令转发（不做自动分发）\n\
     loom clone <url> [目录]     远端仓库克隆 + 设当前项目\n\
-    loom send <本地> [远端路径]  上传文件到远端 runner\n\
+    loom send <本地> [远端路径]  上传文件（单片/自动分片/分支，自动选档）\n\
+    loom git <status|push|pull|clone>  本地 Git 仓 ↔ 远程仓拓扑同步\n\
     loom lrun <命令> [cwd]       本地执行（计数埋点）\n\
     loom rrun <命令> [cwd]       远端值守执行（计数埋点）\n\
     loom run <命令> [cwd]        归位别名：同 rrun\n\
@@ -1645,7 +1847,7 @@ fn usage() {
     loom cache-drop             用完即弃：删除独立缓存分支\n\
     loom build-readout          读远端编译缓存读数\n\
     loom pack <输出.zip>        重新打自包含包\n\
-环境: LOOM_ROOT / LOOM_TOKEN / LOOM_PAT_FILE / LOOM_REPO / LOOM_AGENT / LOOM_BRIEF_EVERY");
+环境: LOOM_ROOT / LOOM_TOKEN / LOOM_PAT_FILE / LOOM_REPO / LOOM_AGENT / LOOM_BRIEF_EVERY / LOOM_PART_SIZE / LOOM_BRANCH_LIMIT / LOOM_GIT_DEPTH");
 }
 
 fn main() {
@@ -1679,6 +1881,7 @@ fn main() {
         Some("build-readout") => build_readout(),
         Some("which") => shell_which(),
         Some("check") => loom_check(),
+        Some("git") => git_cmd(&a[1..]),
         Some("send") => shell_send(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or("")),
         Some("steps") => shell_steps(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("shell") => shell_open(a.get(1).map(|s| s.as_str()).unwrap_or("")),
