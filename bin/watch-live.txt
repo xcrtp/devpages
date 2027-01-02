@@ -63,3 +63,8 @@ spawn a5115c9f61de timeout 90s / workspace scratch / jobs 1 →
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
 回执 a5115c9f61de exit 0 
 spawn 5a209c10c93e timeout 900s / workspace main / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）
+回执 5a209c10c93e exit 0 
+put cmd.json 409 重试 1（自举或并发写入）
+spawn dad3836fb828 timeout 90s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）
