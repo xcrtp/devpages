@@ -28,3 +28,14 @@ put out/6d689c1b75e5.json 409 重试 1（自举或并发写入）
 门闩解除：旧 run 53280789010 completed，放行 0 条
 put handover.json 409 重试 1（自举或并发写入）
 交接形状（承接方写）: from 53280789010 → to 53288120776 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+spawn bdbeed51a40f timeout 900s / workspace main / jobs 1 →
+put out/bdbeed51a40f.json 409 重试 1（自举或并发写入）
+回执 bdbeed51a40f exit 0 
+spawn fb56f35faba9 timeout 90s / workspace scratch / jobs 1 →
+put out/fb56f35faba9.json 409 重试 1（自举或并发写入）
+回执 fb56f35faba9 exit 0 
+put cmd.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+spawn 70bc762c7951 timeout 90s / workspace scratch / jobs 1 →
+回执 70bc762c7951 exit 0 
