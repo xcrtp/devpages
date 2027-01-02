@@ -1,1 +1,0 @@
-{"schema":"hub-cmd/1","nonce":"78ac311d027e","cmd":"echo ===mtime; stat -c "%y %s" /tmp/finish7.log; echo ===proc; ps -eo pid,etime,args | tail -14 | cut -c1-150; echo ===apk; ls -l /tmp/zela-studio.apk 2>/dev/null || echo NO_APK","cwd":".","timeout":900,"workspace":"scratch"}
