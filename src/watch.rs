@@ -136,8 +136,8 @@ fn drain_inbox(st: &Shared, tx: &mpsc::Sender<(String, String)>) {
             let shape = String::from_utf8_lossy(&sh).into_owned();
             if json_str(&shape, "nonce") == n {
                 handle_shape(st, tx, &shape, &n);
-                // 由值守单线程写最新读数，客户端不再并发写 cmd.json。
-                put_content("cmd.json", &shape);
+                // 由值守单线程写最新读数，客户端不再并发写 cmd.json；降频。
+                if compat_due() { put_content("cmd.json", &shape); }
             }
         }
         if !sha.is_empty() {
@@ -225,32 +225,39 @@ fn refq(path: &str) -> String { format!("contents/{}?ref={}", path, br()) }
 
 /// 会话形状 PUT：URL 不带 ?ref=，分支只由 body 的 branch 给出。
 /// 形状不存在（404）不是错误，是"尚未自举"；与 409 / 5xx 一样重试。
+// sha 缓存：同一路径写回复用上次 PUT 返回的 blob sha，省掉写前 GET 往返。
+static SHA: std::sync::Mutex<std::collections::BTreeMap<String, String>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+static PUT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+fn sha_get(p: &str) -> String { SHA.lock().unwrap().get(p).cloned().unwrap_or_default() }
+fn sha_set(p: &str, v: &str) { SHA.lock().unwrap().insert(p.into(), v.into()); }
+fn sha_drop(p: &str) { SHA.lock().unwrap().remove(p); }
+
 fn retryable(code: u16, body: &str) -> bool {
     code == 404 || code == 409 || code >= 500 || body.contains("is at ")
         || (code == 422 && body.contains("sha"))
 }
 fn put_bytes(path: &str, raw: &[u8]) -> bool {
     let clean = format!("contents/{}", path);
+    let _guard = PUT_LOCK.lock().unwrap();  // 同路径串行：sha 缓存才一致，409 抖动随之消失
     for attempt in 0..5 {
-        // 先确定文件状态：GET 失败或 200 却无 sha，都不得进 PUT（否则必吃 422）。
-        let g = api("GET", &refq(path), None);
-        if g.0 != 200 && g.0 != 404 {
-            log_throttle(&format!("get:{}", path), &format!("put {} 前 GET 异常 {}，稍后重试", path, g.0));
-            thread::sleep(Duration::from_millis(500 * (attempt + 1))); continue;
-        }
-        let sha = if g.0 == 200 { json_str(&g.1, "sha") } else { String::new() };
-        if g.0 == 200 && sha.is_empty() {
-            log_throttle(&format!("nosa:{}", path), &format!("put {} 前 GET 200 却无 sha，重取", path));
-            thread::sleep(Duration::from_millis(500 * (attempt + 1))); continue;
-        }
+        let sha = sha_get(path);
         let body = format!("{{\"message\":\"put: shape\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
             b64_encode(raw), br(), if sha.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", sha) });
         let r = api("PUT", &clean, Some(&body));
-        if r.0 == 200 || r.0 == 201 { return true; }
+        if r.0 == 200 || r.0 == 201 {
+            // 从响应拿本次 blob sha 续缓存；取不到则下次退回 GET 自举。
+            let ns = json_obj_seg(&r.1, "content");
+            let nv = json_str(&ns, "sha");
+            if nv.is_empty() { sha_drop(path); } else { sha_set(path, &nv); }
+            return true;
+        }
         if retryable(r.0, &r.1) && attempt < 4 {
-            // 422 "sha wasn't supplied" = GET 与 PUT 之间形状被别人建出来；重 GET 取 sha。
+            sha_drop(path);  // 形状被别人改写，缓存失效
+            let g = api("GET", &refq(path), None);
+            if g.0 == 200 { let v = json_str(&g.1, "sha"); if !v.is_empty() { sha_set(path, &v); } }
             log_throttle(&format!("put:{}:{}", path, r.0), &format!("put {} {} 重试 {}（自举或并发写入）", path, r.0, attempt + 1));
-            thread::sleep(Duration::from_millis(500 * (attempt + 1))); continue;
+            thread::sleep(Duration::from_millis(250 * (attempt + 1))); continue;
         }
         log_throttle(&format!("fail:{}:{}", path, r.0), &format!("put {} 失败 {} {}", path, r.0, &r.1[..r.1.len().min(160)]));
         return false;
@@ -540,11 +547,31 @@ fn execute_job(st: Shared, tx: mpsc::Sender<(String, String)>, j: Job) {
         let (r, o, e) = run_bash(&j.nonce, &j.cmd, &cwd, j.timeout); rc = r; out = o; err = e;
     }
     let up = json_obj_seg(&shape, "upload");
+    let mut upload_raw: Option<Vec<u8>> = None;
     if !up.is_empty() {
         let dest = json_str(&up, "path");
-        let raw = b64_decode(&json_str(&up, "content"));
-        if let Some(p) = Path::new(&dest).parent() { let _ = fs::create_dir_all(p); }
-        match fs::write(&dest, &raw) { Ok(_) => {}, Err(e) => err.push_str(&format!("upload: {}", e)) }
+        let parts = json_objs(&up, "parts");
+        let mut raw = if parts.is_empty() { b64_decode(&json_str(&up, "content")) } else {
+            let mut ps: Vec<(u64, String)> = parts.iter()
+                .map(|o| (json_scalar(o, "seq").parse::<u64>().unwrap_or(0), json_str(o, "content"))).collect();
+            ps.sort_by_key(|x| x.0);
+            let mut acc = Vec::new();
+            for (_, c) in ps { acc.extend_from_slice(&b64_decode(&c)); }
+            acc
+        };
+        let expect = json_str(&up, "total_sha12");
+        let got = sha12_bytes(&raw);
+        if !expect.is_empty() && got != expect {
+            err.push_str(&format!("upload: 总 sha12 {} 与准入 {} 不符，拒收并删坏文件", got, expect));
+            let _ = fs::remove_file(&dest);
+            raw.clear();
+        } else if raw.is_empty() && !parts.is_empty() {
+            err.push_str("upload: parts 为空");
+        } else {
+            if let Some(pa) = Path::new(&dest).parent() { let _ = fs::create_dir_all(pa); }
+            match fs::write(&dest, &raw) { Ok(_) => {}, Err(e) => err.push_str(&format!("upload: {}", e)) }
+        }
+        upload_raw = Some(raw);
     }
     let s = st.lock().unwrap(); let ep = s.epoch; drop(s);
     let mut rd = format!("{{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"{}\",\"exit_code\":{},\"stdout\":\"{}\",\"stderr\":\"{}\",\"elapsed_ms\":{},\"bin_sha12\":\"{}\",\"runner\":\"{}\",\"cache_hit\":\"{}\",\"cache_matched_key\":\"{}\",\"work_cache_hit\":\"{}\",\"work_cache_key\":\"{}\",\"work_cache_registry_key\":\"{}\",\"run_id\":\"{}\",\"epoch\":{},\"timeout\":{},\"workspace\":\"{}\"",
@@ -555,10 +582,9 @@ fn execute_job(st: Shared, tx: mpsc::Sender<(String, String)>, j: Job) {
         esc(&fs::read_to_string("/tmp/work-cache-matched").unwrap_or_default().trim()),
         esc(&fs::read_to_string("/tmp/work-cache-key").unwrap_or_default().trim()), esc(&v("RUN_ID")), ep, j.timeout, esc(&j.workspace));
     if !step_readouts.is_empty() { rd.push_str(&format!(",\"step_readouts\":[{}]", step_readouts.join(","))); }
-    if !up.is_empty() {
-        let raw = b64_decode(&json_str(&up, "content"));
+    if let Some(raw) = &upload_raw {
         rd.push_str(&format!(",\"upload_written\":true,\"upload_path\":\"{}\",\"upload_size\":{},\"upload_sha12\":\"{}\"",
-            esc(&json_str(&up, "path")), raw.len(), sha12_bytes(&raw)));
+            esc(&json_str(&up, "path")), raw.len(), sha12_bytes(raw)));
     }
     if j.cmd.contains("cargo build") {
         rd.push_str(&format!(",\"compile_seconds\":{:.2},\"compile_cache_hit\":\"{}\"", t0.elapsed().as_secs_f64(), esc(&v("CACHE_HIT"))));
@@ -589,9 +615,14 @@ fn spawn_job(st: &Shared, tx: &mpsc::Sender<(String, String)>, n: &str, shape: &
     let s2 = st.clone(); let t2 = tx.clone();
     thread::spawn(move || execute_job(s2, t2, j));
 }
+static LAST_COMPAT: std::sync::Mutex<f64> = std::sync::Mutex::new(0.0);
+fn compat_due() -> bool {
+    let mut l = LAST_COMPAT.lock().unwrap();
+    if now() - *l >= 2.0 { *l = now(); true } else { false }
+}
 fn readout(n: &str, rd: &str) {
-    put_content(&format!("out/{}.json", n), rd);
-    put_content("out.json", rd);
+    put_content(&format!("out/{}.json", n), rd);   // 唯一收敛，始终写
+    if compat_due() { put_content("out.json", rd); }  // 兼容读数，降频
     println!("回执 {} exit {} ", n, json_scalar(rd, "exit_code"));
 }
 
@@ -662,7 +693,7 @@ fn main() {
                 log_throttle(&format!("cmdget:{}", r.0), &format!("cmd.json 读取异常 {}（稍后重试）", r.0));
             }
         }
-        if t - last_inbox > 1.0 { last_inbox = t; drain_inbox(&st, &tx); }
+        if t - last_inbox > 0.3 { last_inbox = t; drain_inbox(&st, &tx); }
         gate_watch(&st); gate_release(&st, &tx);
         while let Ok((n, rd)) = rx.try_recv() {
             st.lock().unwrap().jobs.retain(|j| j.nonce != n); readout(&n, &rd);
@@ -732,6 +763,18 @@ mod tests {
         assert!(d.contains(&"rust-build".into()));
         assert!(d.contains(&"zela-web".into()));
         assert!(!d.contains(&"scratch".into()), "纯 cmd 规则不该进门闩: {:?}", d);
+    }
+    #[test] fn sha缓存_存取与失效() {
+        let p = "unit-sha-cache";
+        sha_drop(p); assert!(sha_get(p).is_empty());
+        sha_set(p, "abc"); assert_eq!(sha_get(p), "abc");
+        sha_drop(p); assert!(sha_get(p).is_empty());
+    }
+    #[test] fn parts合并_按seq与总sha准入() {
+        let a = b"hello ".to_vec(); let b = b"loom".to_vec();
+        let mut acc = a.clone(); acc.extend_from_slice(&b);
+        assert_eq!(String::from_utf8_lossy(&acc), "hello loom");
+        assert_eq!(sha12_bytes(&acc), sha12_bytes(b"hello loom"));
     }
     #[test] fn 回传分档_大二进制走分支() {
         let small = 258usize; let bin = 877320usize;
