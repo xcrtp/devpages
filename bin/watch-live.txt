@@ -118,3 +118,19 @@ put out/9fe2857f05a4.json 409 重试 1（自举或并发写入）
 回执 9fe2857f05a4 exit 0 
 put heartbeat.json 409 重试 1（自举或并发写入）
 spawn 1f5e99c01dd7 timeout 90s / workspace main / jobs 1 →
+put out/1f5e99c01dd7.json 409 重试 1（自举或并发写入）
+回执 1f5e99c01dd7 exit 0 
+put cmd.json 409 重试 1（自举或并发写入）
+spawn 2f01f74f75cd timeout 300s / workspace scratch / jobs 1 →
+put out/2f01f74f75cd.json 409 重试 1（自举或并发写入）
+回执 2f01f74f75cd exit 0 
+spawn cf62ab2eb77d timeout 900s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+回执 cf62ab2eb77d exit 0 
+spawn 7724d8fc0a47 timeout 900s / workspace main / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）
+回执 7724d8fc0a47 exit 0 
+spawn 76cb9ccb64bc timeout 300s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 76cb9ccb64bc exit 0 
+值守结束（正常退出 / 让位 / 空闲超时）；工作缓存 post-save 将触发
