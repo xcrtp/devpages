@@ -1,1 +1,0 @@
-{"schema":"hub-cmd/1","nonce":"cbeb81e89eac","cmd":"nohup bash finish4.sh > /tmp/finish4.log 2>&1 & echo pid=$!; sleep 10; tail -14 /tmp/finish4.log","cwd":".","timeout":90,"workspace":"main"}
