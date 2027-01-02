@@ -457,3 +457,11 @@ put handover.json 失败 403 {
 put jobs.json 失败 403 {
 	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 1803:1674D:4575E64:49F062F:6（同类已抑制 12 次 / 30s）
 交接形状（承接方写）: from 53297489442 → to 53303516178 / 门闩 ["main", "rust-build", "zela-web"]
+spawn a7a762579510 timeout 90s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+回执 a7a762579510 exit 0 
+spawn 8105ee383580 timeout 90s / workspace scratch / jobs 1 →
+回执 8105ee383580 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+spawn 110f6ade9336 timeout 900s / workspace main / jobs 1 →
+回执 110f6ade9336 exit 0 
