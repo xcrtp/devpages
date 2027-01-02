@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"d7d512fd3520","cmd":"python3 - <<PY\nimport glob\ncss="".join(open(f,errors="replace").read() for f in glob.glob("/tmp/zela/apps/studio/dist/assets/*.css"))\ni=css.find("panel-head")\nprint(css[max(0,i-30):i+400])\nPY","cwd":".","timeout":900,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"180316920a1a","cmd":"python3 -c "import glob;css=open(glob.glob(\"/tmp/zela/apps/studio/dist/assets/*.css\")[0],errors=\"replace\").read();i=css.find(\"panel-head\");print(css[max(0,i-20):i+350])"","cwd":".","timeout":900,"workspace":"main"}
