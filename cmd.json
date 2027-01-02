@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"0ef5132b6ed0","cmd":"","cwd":".","timeout":300,"workspace":"scratch","put":"src/target/x86_64-unknown-linux-musl/release/loom"}
+{"schema":"hub-cmd/1","nonce":"93228a7c041d","cmd":"git clone --depth 1 -b cache/dev-send-9d80a6 https://x-access-token:$GH_TOKEN@github.com/$REPO.git /tmp/loom-get-$$ && mkdir -p $(dirname zela-git.tar.gz) && cp /tmp/loom-get-$$/zela-git.tar.gz zela-git.tar.gz && rm -rf /tmp/loom-get-$$ && sha256sum zela-git.tar.gz | cut -c1-12","cwd":".","timeout":900}
