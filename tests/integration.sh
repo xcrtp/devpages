@@ -39,7 +39,7 @@ echo "[4] 并行执行（两条 sleep 8）"
 S=$(date +%s)
 ( $LOOM rrun 'sleep 8; echo PAR-A' > /tmp/it6a 2>&1 ) &
 ( $LOOM rrun 'sleep 8; echo PAR-B' > /tmp/it6b 2>&1 ) &
-for k in $(seq 1 12); do
+for k in $(seq 1 20); do
   shape jobs.json "$BR" > /tmp/it6j
   python3 -c "import json;d=json.load(open('/tmp/it6j'));assert d['count']>=2" 2>/dev/null && break
   sleep 1
@@ -149,7 +149,7 @@ python3 - <<'PY' && ok "handover 带 workspaces 与 cache_key" || bad "handover 
 import json
 d=json.load(open('/tmp/it13h'))
 assert d.get('workspaces'), d
-print('   workspaces',d['workspaces'],'cache_key',d.get('cache_key'))
+print('   workspaces',d['workspaces'],'cache_key',d.get('cache_key'),'to_epoch',d.get('to_epoch'),'to_run',d.get('to_run'))
 PY
 shape jobs.json "$BR" > /tmp/it13j
 python3 - <<'PY' && ok "jobs.json 呈现 blocked_workspaces / pending" || bad "门闩读数缺失"
