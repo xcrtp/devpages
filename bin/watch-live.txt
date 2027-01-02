@@ -34,3 +34,10 @@ put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 4 �
 门闩解除：旧 run 53318115460 completed，放行 0 条
 put handover.json 422 重试 1（自举或并发写入）
 交接形状（承接方写）: from 53318115460 → to 53318153291 / 门闩 ["main", "rust-build", "zela-web"]
+spawn de6b84f45423 timeout 900s / workspace main / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）
+回执 de6b84f45423 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）
+put ack/7963764759b4.json 409 重试 1（自举或并发写入）
+spawn 7963764759b4 timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）
