@@ -1,0 +1,1 @@
+{"schema":"hub-cmd-readout/1","nonce":"605e404925e1","exit_code":124,"stdout":"","stderr":"timeout","elapsed_ms":21268,"wait_result":"timeout","wait_signal":"it-sig","signal_at":"","signal_by":"","run_id":"53295471263","epoch":3,"timeout":20,"workspace":"scratch"}
