@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"cfd610a7caf3","cmd":"sleep 8; echo PAR-A","cwd":".","timeout":90,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"3835190d65a7","cmd":"sleep 8; echo PAR-B","cwd":".","timeout":90,"workspace":"main"}
