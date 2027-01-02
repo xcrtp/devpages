@@ -1,1 +1,1 @@
-{"schema":"hub-jobs/1","epoch":3,"run_id":"53273497670","count":1,"default_timeout":90,"at":"2027-01-02T09:16:37Z","jobs":[{"nonce":"cbeb81e89eac","cmd":"nohup bash finish4.sh > /tmp/finish4.log 2>&1 & echo pid=$!; sleep 10; tail -14 /tmp/finish4.log","elapsed_ms":9937,"timeout":90,"remaining_ms":80062,"pid":0}],"pending":[],"blocked_workspaces":"","waiting_run":""}
+{"schema":"hub-jobs/1","epoch":3,"run_id":"53273497670","count":0,"default_timeout":90,"at":"2027-01-02T09:16:49Z","jobs":[],"pending":[],"blocked_workspaces":"","waiting_run":""}
