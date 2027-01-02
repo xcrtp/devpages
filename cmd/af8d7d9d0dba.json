@@ -1,0 +1,1 @@
+{"schema":"hub-cmd/1","nonce":"af8d7d9d0dba","cmd":"echo ===proc; ps -eo pid,etime,args | tail -18 | cut -c1-165; echo ===logtime; stat -c "%y %s" /tmp/finish5.log","cwd":".","timeout":900,"workspace":"scratch"}
