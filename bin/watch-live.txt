@@ -52,3 +52,13 @@ put jobs.json 409 重试 1（自举或并发写入）
 spawn 54d4bf9f7f03 timeout 300s / workspace scratch / jobs 1 →
 put heartbeat.json 409 重试 1（自举或并发写入）
 回执 54d4bf9f7f03 exit 0 
+spawn a474d4501be1 timeout 900s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put out/a474d4501be1.json 409 重试 1（自举或并发写入）
+回执 a474d4501be1 exit 0 
+spawn 2ca58c0ebad5 timeout 900s / workspace main / jobs 1 →
+回执 2ca58c0ebad5 exit 0 
+spawn e4b8279101c4 timeout 900s / workspace main / jobs 1 →
+put jobs.json 409 重试 1（自举或并发写入）
+回执 e4b8279101c4 exit 0 
+spawn 938272ed3489 timeout 300s / workspace scratch / jobs 1 →
