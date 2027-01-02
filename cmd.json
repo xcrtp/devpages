@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"67e4e1515d08","cmd":"git clone --depth 1 -b cache/dev-send-bb22af https://x-access-token:$GH_TOKEN@github.com/$REPO.git /tmp/loom-get-$$ && mkdir -p $(dirname src/main.rs) && cp /tmp/loom-get-$$/main.rs src/main.rs && rm -rf /tmp/loom-get-$$ && sha256sum src/main.rs | cut -c1-12","cwd":".","timeout":900}
+{"schema":"hub-cmd/1","nonce":"c73d5aa1cec4","cmd":"nohup bash finish.sh > /tmp/finish.log 2>&1 & echo pid=$!; sleep 5; tail -8 /tmp/finish.log","cwd":".","timeout":90,"workspace":"main"}
