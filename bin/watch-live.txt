@@ -471,3 +471,4 @@ put out.json 409 重试 1（自举或并发写入）
 spawn cdacf29246ba timeout 300s / workspace scratch / jobs 1 →
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
 回执 cdacf29246ba exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
