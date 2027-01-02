@@ -1242,8 +1242,12 @@ fn wait_timeout() -> u64 {
 fn submit_shape(shape: &str, br: &str, nonce: &str) -> bool {
     // 执行依据先落：cmd/<nonce>.json 是唯一路径，并发提交互不覆盖。
     let inbox = format!("contents/cmd/{}.json", nonce);
-    let ibody = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"}}",
-        nonce, b64_encode(shape.as_bytes()), br);
+    // 覆盖式唯一路径：已存在则带 sha 更新，避免重提交吃 422。
+    let isha = api("GET", &format!("{}?ref={}", inbox, br), None)
+        .map(|x| json_str(&x, "sha")).unwrap_or_default();
+    let shaf = if isha.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", isha) };
+    let ibody = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
+        nonce, b64_encode(shape.as_bytes()), br, shaf);
     let mut inbox_ok = api("PUT", &inbox, Some(&ibody)).map(|x| x.contains("\"content\"")).unwrap_or(false);
     // cmd.json 只作最新一条兼容读数；失败不影响 inbox 执行依据。
     for attempt in 0..4 {
@@ -1266,6 +1270,11 @@ fn submit_shape(shape: &str, br: &str, nonce: &str) -> bool {
     }
     if !inbox_ok {
         // 唯一一次兜底：inbox 首写失败则重试一次
+        let isha = api("GET", &format!("{}?ref={}", inbox, br), None)
+            .map(|x| json_str(&x, "sha")).unwrap_or_default();
+        let shaf = if isha.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", isha) };
+        let ibody = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
+            nonce, b64_encode(shape.as_bytes()), br, shaf);
         inbox_ok = api("PUT", &inbox, Some(&ibody)).map(|x| x.contains("\"content\"")).unwrap_or(false);
     }
     if !inbox_ok { println!("❌ inbox 形状未写入，命令无法被值守受理"); }
