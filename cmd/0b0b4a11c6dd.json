@@ -1,0 +1,1 @@
+{"schema":"hub-cmd/1","nonce":"0b0b4a11c6dd","cmd":"echo ===bun; ls -la $HOME/.bun/bin/ 2>&1 | head -10; which bun bunx 2>&1; echo ===path; echo $PATH; echo ===home; echo $HOME","cwd":".","timeout":900,"workspace":"scratch"}
