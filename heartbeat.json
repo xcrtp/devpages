@@ -1,1 +1,1 @@
-{"schema":"hub-heartbeat/1","session":"dev","at":"2027-01-02T09:01:03Z","nonce":"3b1dbc8bf98a","branch":"shell/dev","reason":"busy","busy_nonce":"3b1dbc8bf98a","jobs":1,"pending":0,"blocked_workspaces":"","epoch":3,"run_id":"53273497670"}
+{"schema":"hub-heartbeat/1","session":"dev","at":"2027-01-02T09:01:09Z","nonce":"","branch":"shell/dev","reason":"idle","busy_nonce":"","jobs":0,"pending":0,"blocked_workspaces":"","epoch":3,"run_id":"53273497670"}
