@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"a3d7e95757ae","cmd":"sleep 15; echo BUSY-OK","cwd":".","timeout":90,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"ef7f30f43406","cmd":"","cwd":".","timeout":90,"workspace":"scratch","kill":"2c518762c704"}
