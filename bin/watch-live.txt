@@ -41,3 +41,10 @@ spawn 3aa616ee52b0 timeout 900s / workspace main / jobs 1 →
 回执 3aa616ee52b0 exit 0 
 spawn c659a7112c77 timeout 90s / workspace scratch / jobs 1 →
 回执 c659a7112c77 exit 0 
+put cmd.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）
+spawn 0bcece666f6c timeout 900s / workspace main / jobs 1 →
+put out/0bcece666f6c.json 409 重试 1（自举或并发写入）
+回执 0bcece666f6c exit 0 
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 39823e6a8dc6 timeout 90s / workspace scratch / jobs 1 →
