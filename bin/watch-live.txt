@@ -61,3 +61,9 @@ spawn 4652807cedda timeout 900s / workspace main / jobs 1 →
 put out/4652807cedda.json 409 重试 1（自举或并发写入）
 回执 4652807cedda exit 0 
 put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn d2621f66fb35 timeout 90s / workspace scratch / jobs 1 →
+put out/d2621f66fb35.json 409 重试 1（自举或并发写入）
+回执 d2621f66fb35 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 4e20d805cfd2 timeout 900s / workspace main / jobs 1 →
+回执 4e20d805cfd2 exit 0 
