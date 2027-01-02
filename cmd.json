@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"cbeb81e89eac","cmd":"nohup bash finish4.sh > /tmp/finish4.log 2>&1 & echo pid=$!; sleep 10; tail -14 /tmp/finish4.log","cwd":".","timeout":90,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"b184189bff15","cmd":"echo ===head; head -60 /tmp/finish4.log; echo ===dist; ls -l /tmp/zela/apps/studio/dist/assets/; echo ===src; grep -c startFrame /tmp/zela/apps/studio/src/bridge.ts","cwd":".","timeout":900,"workspace":"scratch"}
