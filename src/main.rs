@@ -1317,8 +1317,12 @@ fn shell_submit(shape: &str) -> Option<String> {
         return None;
     }
     let nonce = json_str(shape, "nonce");
+    let mut last_resubmit = std::time::Instant::now();
+    let mut resubmits = 0;
     if !submit_shape(shape, &br, &nonce) {
-        println!("❌ 提交命令失败：cmd.json 形状被并发改写（重试 4 次仍 409）"); return None;
+        // 首次提交冲突不等于失败：进入重提交窗口，值守可能已在受理（ack/out 读数会对上）。
+        println!("ℹ 首次提交冲突，进入重提交窗口（ack/out 读数为准）");
+        last_resubmit -= std::time::Duration::from_secs(2);
     }
     // 唯一收敛：out/<nonce>.json.nonce == cmd.json.nonce。心跳停只作提示，不作为放弃条件
     //（长命令期间 busy 由心跳线程的 reason 读数区分，不再误判成退出）。
@@ -1329,8 +1333,6 @@ fn shell_submit(shape: &str) -> Option<String> {
     let limit = std::time::Duration::from_secs(wait_timeout());
     let mut hinted = false;
     let mut handover_hinted = false;
-    let mut last_resubmit = std::time::Instant::now();
-    let mut resubmits = 0;
     loop {
         for p in [&path, &legacy] {
             if let Some(b) = api_raw(p) {
@@ -1516,10 +1518,10 @@ fn shell_which() {
             let t = String::from_utf8_lossy(&b).into_owned();
             let at = json_str(&t, "at");
             let age = iso_epoch(&at).map(|x| now_epoch().saturating_sub(x));
+            let (alive, why) = hb_state();  // 心跳不新鲜时只查一次 run 状态，覆盖轮换空窗
             match age {
                 Some(a) if a <= 15 => println!("值守        ✅ 在线（心跳 {}s 前 / 5s 粒度）", a),
-                Some(a) => println!("值守        ⚠ 心跳已停 {}s，可能空闲退出", a),
-                None => println!("值守        ⚠ 心跳时间不可解析: {}", at),
+                _ => println!("值守        {}（{}）", if alive { "✅ 在线" } else { "⚠ 可能离线" }, why),
             }
             println!("last_nonce  {}", json_str(&t, "nonce"));
             println!("心跳形状    {}", json_str(&t, "schema"));
@@ -2459,16 +2461,25 @@ fn signal_name_ok(s: &str) -> bool {
 fn signal_path(name: &str) -> String { format!("signal/{}.json", name) }
 fn session_put(path: &str, obj: &str) -> bool {
     let br = shell_branch(&session());
-    let sha = api("GET", &format!("contents/{}?ref={}", path, br), None)
-        .map(|x| json_str(&x, "sha")).unwrap_or_default();
-    let extra = if sha.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", sha) };
-    let body = format!("{{\"message\":\"shape: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
-        esc(path), b64_encode(obj.as_bytes()), br, extra);
-    match api("PUT", &format!("contents/{}", path), Some(&body)) {
-        Some(x) if x.contains("\"content\"") => true,
-        Some(x) => { println!("写入失败: {}", x.trim()); false },
-        None => false,
+    for attempt in 0..4 {
+        // 每轮重新取 sha（cache-buster 防旧读数）；409 不是失败，是形状被别人改写。
+        let sha = api("GET", &format!("contents/{}?ref={}&n={}", path, br, nanos_client()), None)
+            .map(|x| json_str(&x, "sha")).unwrap_or_default();
+        let extra = if sha.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", sha) };
+        let body = format!("{{\"message\":\"shape: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
+            esc(path), b64_encode(obj.as_bytes()), br, extra);
+        match api("PUT", &format!("contents/{}", path), Some(&body)) {
+            Some(x) if x.contains("\"content\"") => return true,
+            Some(x) if x.contains("409") || x.contains("is at ") || (x.contains("422") && x.contains("sha")) => {
+                std::thread::sleep(std::time::Duration::from_millis(250 * (attempt + 1)));
+                continue;
+            },
+            Some(x) => { println!("写入失败: {}", x.trim()); return false; },
+            None => return false,
+        }
     }
+    println!("写入失败: 409 重试 4 次仍未成功（{}）", path);
+    false
 }
 fn signal_set(name: &str) {
     if !signal_name_ok(name) { println!("用法: loom signal <名>（字母数字 - _，≤64）"); return; }
