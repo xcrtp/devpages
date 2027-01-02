@@ -1,0 +1,1 @@
+{"schema":"hub-cmd/1","nonce":"03f4e6bc4028","cmd":"python3 -c "import os,subprocess; p=\"/tmp/finish7.log\"; print(\"mtime\",os.path.getmtime(p),\"size\",os.path.getsize(p)); print(subprocess.check_output([\"ps\",\"-eo\",\"pid,etime,args\"],text=True)[-1400:])"","cwd":".","timeout":900,"workspace":"main"}
