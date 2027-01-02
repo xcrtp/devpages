@@ -51,3 +51,7 @@ put out.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 3
 wait d78de8ae4217 等信号 it-sig / 20s（形状层，不 spawn bash）
 put handover.json 409 重试 1（自举或并发写入）
 交接形状（承接方写）: from 53296657785 → to 53296844742 / 门闩 ["main", "rust-build", "zela-web"]
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+spawn de6c86561729 timeout 900s / workspace main / jobs 1 →
+wait d78de8ae4217 → timeout（25384ms，it-sig）
+回执 d78de8ae4217 exit 124 
