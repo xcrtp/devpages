@@ -75,3 +75,7 @@ spawn 6c9826ee961c timeout 900s / workspace main / jobs 1 →
 put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
 put ack/e962d48ac2f9.json 409 重试 1（自举或并发写入）
 spawn e962d48ac2f9 timeout 90s / workspace scratch / jobs 2 →
+put out/6c9826ee961c.json 409 重试 1（自举或并发写入）
+回执 6c9826ee961c exit 0 
+回执 e962d48ac2f9 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）
