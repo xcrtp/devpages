@@ -1,0 +1,1 @@
+{"schema":"hub-cmd/1","nonce":"5cad7fc4ffba","cmd":"bash cont8.sh > /tmp/cont8.log 2>&1; echo RC=$?; tail -45 /tmp/cont8.log | cut -c1-180","cwd":".","timeout":900,"workspace":"main"}
