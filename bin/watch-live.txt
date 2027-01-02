@@ -57,3 +57,30 @@ spawn 64b875fb9724 timeout 90s / workspace scratch / jobs 1 →
 put jobs.json 409 重试 1（自举或并发写入）
 put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
 spawn d1f42dd1b365 timeout 900s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 5 次 / 30s）
+回执 d1f42dd1b365 exit 0 
+spawn b44040deef5d timeout 900s / workspace main / jobs 1 →
+回执 b44040deef5d exit 0 
+spawn 5662ce353888 timeout 90s / workspace scratch / jobs 1 →
+put out/5662ce353888.json 409 重试 1（自举或并发写入）
+回执 5662ce353888 exit 0 
+spawn 12fed59ab006 timeout 900s / workspace main / jobs 1 →
+回执 12fed59ab006 exit 0 
+spawn e506e86b583d timeout 90s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 4 次 / 30s）
+put out.json 409 重试 1（自举或并发写入）
+回执 e506e86b583d exit 0 
+spawn 5ee379272c94 timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）
+回执 5ee379272c94 exit 0 
+spawn 8f8a789e2ff5 timeout 90s / workspace scratch / jobs 1 →
+回执 8f8a789e2ff5 exit 0 
+spawn 66053528b77b timeout 900s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn ce5d5ae35bbd timeout 90s / workspace scratch / jobs 2 →
+回执 66053528b77b exit 0 
+回执 ce5d5ae35bbd exit 0 
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+spawn 63e9d3fa2e8f timeout 900s / workspace main / jobs 1 →
+spawn f70caf0556eb timeout 90s / workspace scratch / jobs 2 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
