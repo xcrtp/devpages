@@ -1,0 +1,1 @@
+{"schema":"hub-cmd/1","nonce":"d61efd0094a2","cmd":"echo ===done; tail -2 /tmp/finish4.log; echo ===stage; tail -30 /tmp/finish4.log | head -22; echo ===rc; grep -aE "TEST_RC|DIST_CONTRACT_RC|ABORT|NO_UNSIGNED|FINISH4_DONE" /tmp/finish4.log | tail -12","cwd":".","timeout":900,"workspace":"scratch"}
