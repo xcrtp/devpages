@@ -1,60 +1,16 @@
 阶段: bootstrap
 bootstrap GET cmd.json → 404（contents/cmd.json?ref=shell/dev）
-put cmd.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03A:39A187:2CBBE3D:81527C4:
-bootstrap GET heartbeat.json → 403（contents/heartbeat.json?ref=shell/dev）
+bootstrap GET heartbeat.json → 200（contents/heartbeat.json?ref=shell/dev）
 bootstrap GET lease.json → 404（contents/lease.json?ref=shell/dev）
-put lease.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03D:30A16C:2E7C3E3:863658F:
-bootstrap GET jobs.json → 404（contents/jobs.json?ref=shell/dev）
-put jobs.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03F:18193A:2F66C7F:89079A8:
+bootstrap GET jobs.json → 200（contents/jobs.json?ref=shell/dev）
 bootstrap GET out.json → 404（contents/out.json?ref=shell/dev）
-put out.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A041:27EC38:2B7435A:7E0A6A4:
+put out.json 409 重试 1（自举或并发写入）
 阶段: lease_take
-lease 写入未成功，稍后重试
+lease 取得 epoch 1 run 53294444055
 阶段: gate_init
 阶段: heartbeat
-值守启动: shell/dev poll 300ms idle 1200s 默认超时 90s 并行 / epoch 0
-put heartbeat.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03A:39A187:2CBD1C8:8156169:
-cmd.json 读取异常 403（稍后重试）
-put jobs.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03A:253867:F33B5D:2B93061:6（同类已抑制 8 次 / 30s）
-cmd.json 读取异常 403（稍后重试）（同类已抑制 12 次 / 30s）
-put heartbeat.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03B:57851:EC0CD6:2A4EF6F:6B（同类已抑制 5 次 / 30s）
-put jobs.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A043:2EDBE:2683877:6E2C521:6（同类已抑制 10 次 / 30s）
-put heartbeat.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03C:15FE8E:E81411:299AC78:6（同类已抑制 5 次 / 30s）
-cmd.json 读取异常 403（稍后重试）（同类已抑制 9 次 / 30s）
-put jobs.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03E:3EC229:780F0FC:158CD910（同类已抑制 10 次 / 30s）
-cmd.json 读取异常 403（稍后重试）（同类已抑制 12 次 / 30s）
-put heartbeat.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03B:57851:ECEF7F:2A77F6A:6B（同类已抑制 5 次 / 30s）
-put jobs.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A04A:250610:DF2349:27FE7B0:6（同类已抑制 10 次 / 30s）
-put heartbeat.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03C:15FE8E:E8FCCA:29C4F70:6（同类已抑制 5 次 / 30s）
-cmd.json 读取异常 403（稍后重试）（同类已抑制 11 次 / 30s）
-put jobs.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A04A:350412:4194A4D:BCB6228:（同类已抑制 10 次 / 30s）
-put heartbeat.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A04F:5D219:4114438:BB55FD7:6（同类已抑制 5 次 / 30s）
-cmd.json 读取异常 403（稍后重试）（同类已抑制 11 次 / 30s）
-put jobs.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A04C:5D219:411A86B:BB68475:6（同类已抑制 10 次 / 30s）
-put heartbeat.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A040:2E779E:3F6161D:B66EB08:（同类已抑制 5 次 / 30s）
-cmd.json 读取异常 403（稍后重试）（同类已抑制 12 次 / 30s）
-put jobs.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A045:30659C:E23450:289AE1E:6（同类已抑制 10 次 / 30s）
-put heartbeat.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A039:C4BF1:687F7BC:12BBB3BF:（同类已抑制 5 次 / 30s）
-cmd.json 读取异常 403（稍后重试）（同类已抑制 13 次 / 30s）
+值守启动: shell/dev poll 300ms idle 1200s 默认超时 90s 并行 / epoch 1
+put heartbeat.json 422 重试 1（自举或并发写入）
+spawn a5e9dd546e19 timeout 90s / workspace scratch / jobs 1 →
+回执 a5e9dd546e19 exit 0 
 put jobs.json 422 重试 1（自举或并发写入）
-put jobs.json 409 重试 2（自举或并发写入）
-put heartbeat.json 409 重试 1（自举或并发写入）
