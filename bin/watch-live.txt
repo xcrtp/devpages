@@ -130,3 +130,4 @@ put out/08722f7bdf92.json 409 重试 1（自举或并发写入）
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
 put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
 put jobs.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）
