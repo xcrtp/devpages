@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"86bc5d9b5395","cmd":"bash launch8.sh","cwd":".","timeout":900,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"342e704dacd1","cmd":"echo CACHE-OK","cwd":".","timeout":90,"workspace":"scratch"}
