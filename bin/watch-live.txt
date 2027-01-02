@@ -91,3 +91,4 @@ put jobs.json 409 重试 1（自举或并发写入）
 spawn 658fb9acbe2d timeout 900s / workspace scratch / jobs 1 →
 put out.json 409 重试 1（自举或并发写入）
 回执 658fb9acbe2d exit 2 
+put heartbeat.json 409 重试 1（自举或并发写入）
