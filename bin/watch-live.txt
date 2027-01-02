@@ -34,3 +34,6 @@ put jobs.json 409 重试 1（自举或并发写入）
 put ack/1cadea4d68b1.json 409 重试 1（自举或并发写入）
 spawn 1cadea4d68b1 timeout 90s / workspace scratch / jobs 1 →
 回执 1cadea4d68b1 exit 0 
+put cmd.json 409 重试 1（自举或并发写入）
+spawn 37e4401c15b0 timeout 900s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
