@@ -1,0 +1,1 @@
+{"schema":"hub-cmd/1","nonce":"0aa33507257a","cmd":"sleep 8; echo PAR-Y","cwd":".","timeout":90,"workspace":"main"}
