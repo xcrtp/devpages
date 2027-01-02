@@ -1,78 +1,60 @@
 阶段: bootstrap
-bootstrap GET cmd.json → 200（contents/cmd.json?ref=shell/dev）
-bootstrap GET heartbeat.json → 200（contents/heartbeat.json?ref=shell/dev）
-bootstrap GET lease.json → 200（contents/lease.json?ref=shell/dev）
-bootstrap GET jobs.json → 200（contents/jobs.json?ref=shell/dev）
-bootstrap GET out.json → 200（contents/out.json?ref=shell/dev）
+bootstrap GET cmd.json → 404（contents/cmd.json?ref=shell/dev）
+put cmd.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03A:39A187:2CBBE3D:81527C4:
+bootstrap GET heartbeat.json → 403（contents/heartbeat.json?ref=shell/dev）
+bootstrap GET lease.json → 404（contents/lease.json?ref=shell/dev）
+put lease.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03D:30A16C:2E7C3E3:863658F:
+bootstrap GET jobs.json → 404（contents/jobs.json?ref=shell/dev）
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03F:18193A:2F66C7F:89079A8:
+bootstrap GET out.json → 404（contents/out.json?ref=shell/dev）
+put out.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A041:27EC38:2B7435A:7E0A6A4:
 阶段: lease_take
-put lease.json 422 重试 1（自举或并发写入）
-lease 取得 epoch 6 run 53291907354
+lease 写入未成功，稍后重试
 阶段: gate_init
 阶段: heartbeat
-值守启动: shell/dev poll 300ms idle 1200s 默认超时 90s 并行 / epoch 6
-spawn 438fbdf3eb83 timeout 300s / workspace scratch / jobs 1 →
-put heartbeat.json 422 重试 1（自举或并发写入）
-put handover.json 422 重试 1（自举或并发写入）
-交接形状（承接方写）: from 53288120776 → to 53291907354 / 门闩 ["main", "rust-build", "zela-web"]
-put out/438fbdf3eb83.json 422 重试 1（自举或并发写入）
-put out.json 422 重试 1（自举或并发写入）
-回执 438fbdf3eb83 exit 0 
+值守启动: shell/dev poll 300ms idle 1200s 默认超时 90s 并行 / epoch 0
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03A:39A187:2CBD1C8:8156169:
+cmd.json 读取异常 403（稍后重试）
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03A:253867:F33B5D:2B93061:6（同类已抑制 8 次 / 30s）
+cmd.json 读取异常 403（稍后重试）（同类已抑制 12 次 / 30s）
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03B:57851:EC0CD6:2A4EF6F:6B（同类已抑制 5 次 / 30s）
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A043:2EDBE:2683877:6E2C521:6（同类已抑制 10 次 / 30s）
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03C:15FE8E:E81411:299AC78:6（同类已抑制 5 次 / 30s）
+cmd.json 读取异常 403（稍后重试）（同类已抑制 9 次 / 30s）
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03E:3EC229:780F0FC:158CD910（同类已抑制 10 次 / 30s）
+cmd.json 读取异常 403（稍后重试）（同类已抑制 12 次 / 30s）
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03B:57851:ECEF7F:2A77F6A:6B（同类已抑制 5 次 / 30s）
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A04A:250610:DF2349:27FE7B0:6（同类已抑制 10 次 / 30s）
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A03C:15FE8E:E8FCCA:29C4F70:6（同类已抑制 5 次 / 30s）
+cmd.json 读取异常 403（稍后重试）（同类已抑制 11 次 / 30s）
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A04A:350412:4194A4D:BCB6228:（同类已抑制 10 次 / 30s）
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A04F:5D219:4114438:BB55FD7:6（同类已抑制 5 次 / 30s）
+cmd.json 读取异常 403（稍后重试）（同类已抑制 11 次 / 30s）
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A04C:5D219:411A86B:BB68475:6（同类已抑制 10 次 / 30s）
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A040:2E779E:3F6161D:B66EB08:（同类已抑制 5 次 / 30s）
+cmd.json 读取异常 403（稍后重试）（同类已抑制 12 次 / 30s）
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A045:30659C:E23450:289AE1E:6（同类已抑制 10 次 / 30s）
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A039:C4BF1:687F7BC:12BBB3BF:（同类已抑制 5 次 / 30s）
+cmd.json 读取异常 403（稍后重试）（同类已抑制 13 次 / 30s）
 put jobs.json 422 重试 1（自举或并发写入）
-spawn 407146a74942 timeout 90s / workspace scratch / jobs 1 →
-put cmd.json 422 重试 1（自举或并发写入）
+put jobs.json 409 重试 2（自举或并发写入）
 put heartbeat.json 409 重试 1（自举或并发写入）
-回执 407146a74942 exit 0 
-spawn e468e5421495 timeout 900s / workspace main / jobs 1 →
-put out/e468e5421495.json 409 重试 1（自举或并发写入）
-回执 e468e5421495 exit 0 
-put jobs.json 409 重试 1（自举或并发写入）
-spawn 21327bb574c6 timeout 90s / workspace scratch / jobs 1 →
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
-回执 21327bb574c6 exit 0 
-spawn 7e9f2674484a timeout 900s / workspace main / jobs 1 →
-回执 7e9f2674484a exit 0 
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
-put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
-put jobs.json 409 重试 1（自举或并发写入）
-spawn 17e1474ab6df timeout 90s / workspace scratch / jobs 1 →
-put heartbeat.json 409 重试 1（自举或并发写入）
-回执 17e1474ab6df exit 0 
-spawn 3aa616ee52b0 timeout 900s / workspace main / jobs 1 →
-回执 3aa616ee52b0 exit 0 
-spawn c659a7112c77 timeout 90s / workspace scratch / jobs 1 →
-回执 c659a7112c77 exit 0 
-put cmd.json 409 重试 1（自举或并发写入）
-put heartbeat.json 409 重试 1（自举或并发写入）
-spawn 0bcece666f6c timeout 900s / workspace main / jobs 1 →
-put out/0bcece666f6c.json 409 重试 1（自举或并发写入）
-回执 0bcece666f6c exit 0 
-put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
-spawn 39823e6a8dc6 timeout 90s / workspace scratch / jobs 1 →
-put out.json 409 重试 1（自举或并发写入）
-回执 39823e6a8dc6 exit 0 
-spawn 22d4af14d9d5 timeout 900s / workspace main / jobs 1 →
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
-回执 22d4af14d9d5 exit 0 
-put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
-spawn f5945a4d0fda timeout 90s / workspace scratch / jobs 1 →
-put out.json 409 重试 1（自举或并发写入）
-回执 f5945a4d0fda exit 0 
-spawn 4652807cedda timeout 900s / workspace main / jobs 1 →
-put out/4652807cedda.json 409 重试 1（自举或并发写入）
-回执 4652807cedda exit 0 
-put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
-spawn d2621f66fb35 timeout 90s / workspace scratch / jobs 1 →
-put out/d2621f66fb35.json 409 重试 1（自举或并发写入）
-回执 d2621f66fb35 exit 0 
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
-spawn 4e20d805cfd2 timeout 900s / workspace main / jobs 1 →
-回执 4e20d805cfd2 exit 0 
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
-spawn 2d4b702377ec timeout 90s / workspace scratch / jobs 1 →
-put out.json 409 重试 1（自举或并发写入）
-回执 2d4b702377ec exit 0 
-spawn 315072b2016b timeout 900s / workspace main / jobs 1 →
-put out/315072b2016b.json 409 重试 1（自举或并发写入）
-回执 315072b2016b exit 0 
-put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
-put jobs.json 409 重试 1（自举或并发写入）
