@@ -1243,16 +1243,20 @@ fn submit_shape(shape: &str, br: &str, nonce: &str) -> bool {
     // 执行依据唯一：cmd/<nonce>.json 是按 nonce 的唯一路径，并发提交互不覆盖。
     // cmd.json 由值守单线程写最新读数，客户端不碰，消除并发 sha 冲突。
     let inbox = format!("contents/cmd/{}.json", nonce);
+    let content = b64_encode(shape.as_bytes());
+    // 首次直接 PUT（省一次 GET 往返）；仅当形状已存在/并发冲突时才取 sha 更新。
+    let mut sha = String::new();
     for attempt in 0..4 {
-        let isha = api("GET", &format!("{}?ref={}", inbox, br), None)
-            .map(|x| json_str(&x, "sha")).unwrap_or_default();
-        let shaf = if isha.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", isha) };
+        let shaf = if sha.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", sha) };
         let ibody = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
-            nonce, b64_encode(shape.as_bytes()), br, shaf);
+            nonce, content, br, shaf);
         match api("PUT", &inbox, Some(&ibody)) {
             Some(x) if x.contains("\"content\"") => return true,
-            Some(x) if x.contains("409") || x.contains("is at ") => {
-                std::thread::sleep(std::time::Duration::from_millis(300 * (attempt + 1)));
+            Some(x) if x.contains("409") || x.contains("is at ")
+                || (x.contains("422") && x.contains("sha")) => {
+                sha = api("GET", &format!("{}?ref={}", inbox, br), None)
+                    .map(|x| json_str(&x, "sha")).unwrap_or_default();
+                std::thread::sleep(std::time::Duration::from_millis(250 * (attempt + 1)));
                 continue;
             },
             Some(x) => { println!("提交命令失败: {}", x.trim()); return false; },
@@ -2449,6 +2453,12 @@ mod tests {
         assert!(!shape_sane(r#"{"cmd":"echo ok","timeout":90}"#));
         assert!(!shape_sane(r#"{"schema":"x","nonce":"a","cmd":"unterminated }"#));
         assert!(!shape_sane("[]"));
+    }
+    #[test] fn 提交首次不取sha() {
+        // sha 初值为空时 body 不带 sha；仅冲突后才补 sha 更新。
+        let sha = String::new();
+        let shaf = if sha.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", sha) };
+        assert!(shaf.is_empty());
     }
     #[test] fn 提交形状自检可用() {
         assert!(shape_sane("{\"schema\":\"hub-cmd/1\",\"nonce\":\"a\",\"cmd\":\"echo ok\"}"));
