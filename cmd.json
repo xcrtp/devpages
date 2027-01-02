@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":""}
+{"schema":"hub-cmd/1","nonce":"bad5eefbd6e2","cmd":"echo manual_probe_ok=$(date +%s)","cwd":".","timeout":90,"workspace":"scratch"}
