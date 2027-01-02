@@ -41,3 +41,18 @@ put out/af99388baeaa.json 409 重试 1（自举或并发写入）
 回执 0aa33507257a exit 0 
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
 spawn 607aa2096ed5 timeout 90s / workspace scratch / jobs 1 →
+回执 607aa2096ed5 exit 0 
+put cmd.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+wait e94726e90632 等信号 final-sig / 15s（形状层，不 spawn bash）
+wait e94726e90632 → signaled（1946ms，final-sig）
+put out/e94726e90632.json 409 重试 1（自举或并发写入）
+回执 e94726e90632 exit 0 
+put ack/e58c617d31ef.json 409 重试 1（自举或并发写入）
+spawn e58c617d31ef timeout 900s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+回执 e58c617d31ef exit 0 
+spawn d76d2d5c7868 timeout 900s / workspace scratch / jobs 1 →
+put out/d76d2d5c7868.json 409 重试 1（自举或并发写入）
+回执 d76d2d5c7868 exit 2 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
