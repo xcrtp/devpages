@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"bc2a77c2f5a0","cmd":"bash tunnel7b.sh","cwd":".","timeout":900,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"438fbdf3eb83","cmd":"","cwd":".","timeout":300,"workspace":"scratch","put":"zela-git.tar.gz"}
