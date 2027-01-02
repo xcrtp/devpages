@@ -38,3 +38,5 @@ put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 �
 put heartbeat.json 失败 409 {"message":"is at 627ab1e66dfc083b13a0783c6c1988ebb692924e but expected 4975005cae4fc9aa932980ba4b1b033f7996fdfc","documentation_url":"https://docs.github.com/r
 put jobs.json 422 重试 1（自举或并发写入）
 put jobs.json 409 重试 2（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 6 次 / 30s）
+wait 2df6eecaec5b 等信号 it-sig / 60s（形状层，不 spawn bash）
