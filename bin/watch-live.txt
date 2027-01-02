@@ -46,3 +46,5 @@ spawn 414aaffc4b87 timeout 90s / workspace scratch / jobs 1 →
 put heartbeat.json 409 重试 1（自举或并发写入）
 spawn e9de48061829 timeout 900s / workspace main / jobs 1 →
 回执 e9de48061829 exit 0 
+spawn edc192acc257 timeout 90s / workspace scratch / jobs 1 →
+回执 edc192acc257 exit 0 
