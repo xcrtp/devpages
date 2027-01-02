@@ -48,3 +48,4 @@ spawn 1f002ec0bf24 timeout 900s / workspace main / jobs 1 →
 put out/1f002ec0bf24.json 409 重试 1（自举或并发写入）
 回执 1f002ec0bf24 exit 0 
 put cmd.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
