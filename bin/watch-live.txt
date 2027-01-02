@@ -14,3 +14,31 @@ put heartbeat.json 422 重试 1（自举或并发写入）
 spawn a5e9dd546e19 timeout 90s / workspace scratch / jobs 1 →
 回执 a5e9dd546e19 exit 0 
 put jobs.json 422 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）
+spawn 109a788ee69d timeout 900s / workspace main / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）
+回执 109a788ee69d exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 03f633a45d3c timeout 900s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+回执 03f633a45d3c exit 0 
+put cmd.json 409 重试 1（自举或并发写入）
+spawn 0ef5132b6ed0 timeout 300s / workspace scratch / jobs 1 →
+回执 0ef5132b6ed0 exit 0 
+spawn 93228a7c041d timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+put out/93228a7c041d.json 409 重试 1（自举或并发写入）
+回执 93228a7c041d exit 0 
+spawn a281cadcd113 timeout 90s / workspace main / jobs 1 →
+spawn ffa3dd3c0b85 timeout 90s / workspace scratch / jobs 2 →
+put out/a281cadcd113.json 409 重试 1（自举或并发写入）
+回执 a281cadcd113 exit 101 
+put out.json 409 重试 1（自举或并发写入）
+回执 ffa3dd3c0b85 exit 0 
+spawn 840de063581d timeout 90s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+put ack/e4ffec6bea6a.json 409 重试 1（自举或并发写入）
+spawn e4ffec6bea6a timeout 90s / workspace main / jobs 2 →
+回执 840de063581d exit 0 
+回执 e4ffec6bea6a exit 101 
