@@ -1240,6 +1240,12 @@ fn wait_timeout() -> u64 {
 /// 提交一份命令形状：cmd.json（最新一条兼容读数）+ cmd/<nonce>.json（并行 inbox，唯一路径）。
 /// 409 重试；两处都是覆盖式/唯一路径，可安全重提交。
 fn submit_shape(shape: &str, br: &str, nonce: &str) -> bool {
+    // 执行依据先落：cmd/<nonce>.json 是唯一路径，并发提交互不覆盖。
+    let inbox = format!("contents/cmd/{}.json", nonce);
+    let ibody = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"}}",
+        nonce, b64_encode(shape.as_bytes()), br);
+    let mut inbox_ok = api("PUT", &inbox, Some(&ibody)).map(|x| x.contains("\"content\"")).unwrap_or(false);
+    // cmd.json 只作最新一条兼容读数；失败不影响 inbox 执行依据。
     for attempt in 0..4 {
         let bust = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos()).unwrap_or(0);
@@ -1249,24 +1255,21 @@ fn submit_shape(shape: &str, br: &str, nonce: &str) -> bool {
         let body = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
             nonce, b64_encode(shape.as_bytes()), br, extra);
         match api("PUT", "contents/cmd.json", Some(&body)) {
-            Some(x) if x.contains("\"content\"") => {
-                let inbox = format!("contents/cmd/{}.json", nonce);
-                let ibody = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"}}",
-                    nonce, b64_encode(shape.as_bytes()), br);
-                if api("PUT", &inbox, Some(&ibody)).is_none() {
-                    println!("⚠ inbox 形状未写入，回退到 cmd.json 单通道");
-                }
-                return true;
-            },
+            Some(x) if x.contains("\"content\"") => return true,
             Some(x) if x.contains("409") || x.contains("is at ") => {
-                std::thread::sleep(std::time::Duration::from_millis(600 * (attempt + 1)));
+                std::thread::sleep(std::time::Duration::from_millis(400 * (attempt + 1)));
                 continue;
             },
-            Some(x) => { println!("提交命令失败: {}", x.trim()); return false; },
-            None => { println!("❌ 提交命令失败（会话分支可能不存在）"); return false; }
+            Some(x) => { println!("cmd.json 读数提交异常: {}", x.trim()); break; },
+            None => break,
         }
     }
-    false
+    if !inbox_ok {
+        // 唯一一次兜底：inbox 首写失败则重试一次
+        inbox_ok = api("PUT", &inbox, Some(&ibody)).map(|x| x.contains("\"content\"")).unwrap_or(false);
+    }
+    if !inbox_ok { println!("❌ inbox 形状未写入，命令无法被值守受理"); }
+    inbox_ok
 }
 
 fn shell_submit(shape: &str) -> Option<String> {
@@ -1303,7 +1306,7 @@ fn shell_submit(shape: &str) -> Option<String> {
             }
         }
         // 提交被并发覆盖的兜底：久未受理则重提交自己的形状（cmd.json + 唯一 inbox）。
-        if resubmits < 3 && last_resubmit.elapsed().as_secs() >= 6 {
+        if resubmits < 4 && last_resubmit.elapsed().as_secs() >= 2 {
             last_resubmit = std::time::Instant::now(); resubmits += 1;
             println!("ℹ 未受理，重提交本命令形状（第 {} 次）", resubmits);
             let _ = submit_shape(shape, &br, &nonce);
