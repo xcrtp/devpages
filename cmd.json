@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"8b8dfaeda320","cmd":"sleep 2; echo GATE-QUEUED","cwd":".","timeout":90,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"11023235fd96","cmd":"bash launch8.sh","cwd":".","timeout":900,"workspace":"main"}
