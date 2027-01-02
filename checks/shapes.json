@@ -19,5 +19,6 @@
   "handover.json": "schema, from_epoch, from_run, at, jobs, workspaces, cache_key；门闩域，不是缓存分区",
   "cmd/<nonce>.json": "并行 inbox：每命令一份唯一形状，互不覆盖；watch 读取并 spawn 后即删，用完即弃",
   "bin/watch-live.txt": "值守实时日志回传（每 20s 覆盖式），只作可查阅读数，不参与判定",
-  "src/watch.rs": "Rust 值守实现；workflow 现场编译到 src/target/loom-watch-<源码sha12>，随工作缓存 post-save"
+  "src/watch.rs": "Rust 值守实现；workflow 现场编译到 src/target/loom-watch-<源码sha12>，随工作缓存 post-save；测试仅开发时显式触发",
+  "tests/integration.sh": "开发期集成测试入口；onnet 启动默认不跑"
 }
