@@ -245,3 +245,4 @@ spawn 23669ffb6de4 timeout 900s / workspace main / jobs 1 →
 put heartbeat.json 409 重试 1（自举或并发写入）
 put out.json 409 重试 1（自举或并发写入）
 回执 23669ffb6de4 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
