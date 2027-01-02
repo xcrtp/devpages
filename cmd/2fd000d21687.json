@@ -1,0 +1,1 @@
+{"schema":"hub-cmd/1","nonce":"2fd000d21687","cmd":"sleep 60; echo KILLED-NO","cwd":".","timeout":90,"workspace":"main"}
