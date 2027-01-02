@@ -1,0 +1,1 @@
+{"schema":"hub-cmd/1","nonce":"7ab397312241","cmd":"date -u; echo ===PROC; ps -eo pid,etime,args | grep -E "finish9|tauri|cargo|gradle|rustc" | grep -v grep | head -12 | cut -c1-160; echo ===LOG_MTIME; stat -c "%y %s" /tmp/finish9.log 2>/dev/null; echo ===TAIL; tail -8 /tmp/finish9.log | cut -c1-180","cwd":".","timeout":900,"workspace":"main"}
