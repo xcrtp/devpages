@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"0d5b24247122","cmd":"nohup bash finish6.sh > /tmp/finish6.log 2>&1 & echo pid=$!; sleep 20; tail -24 /tmp/finish6.log","cwd":".","timeout":90,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"e438ffc025fe","cmd":"echo ===tail; tail -26 /tmp/finish6.log | cut -c1-175; echo ===done; tail -2 /tmp/finish6.log","cwd":".","timeout":900,"workspace":"scratch"}
