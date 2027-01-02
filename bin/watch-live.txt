@@ -55,3 +55,14 @@ put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 �
 spawn de6c86561729 timeout 900s / workspace main / jobs 1 →
 wait d78de8ae4217 → timeout（25384ms，it-sig）
 回执 d78de8ae4217 exit 124 
+put out/de6c86561729.json 409 重试 1（自举或并发写入）
+回执 de6c86561729 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 6 次 / 30s）
+wait 3273457855e2 等信号 it-kill / 90s（形状层，不 spawn bash）
+spawn 50a00dd80a06 timeout 90s / workspace scratch / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 50a00dd80a06 exit 0 
+put ack/4a2f596e970b.json 409 重试 1（自举或并发写入）
+spawn 4a2f596e970b timeout 90s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
