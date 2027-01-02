@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"4e4d94965b94","cmd":"","cwd":".","timeout":300,"workspace":"scratch","put":"zela-git.tar.gz.part-01"}
+{"schema":"hub-cmd/1","nonce":"b6503aba0965","cmd":"echo HOST=$(hostname); echo CWD=$PWD; ls -ld /tmp/zela /tmp/zela/crates/web/zela-web/www 2>/dev/null || echo NO_TMP; ls -l zela-git.tar.gz cont8b.sh 2>/dev/null || echo NO_INPUTS; ls -l /tmp/cloudflared 2>/dev/null || echo NO_CF; ps -eo pid,args | grep -E "http.server 8934|cloudflared" | grep -v grep | head -5 | cut -c1-140","cwd":".","timeout":900,"workspace":"scratch"}
