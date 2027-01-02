@@ -137,10 +137,9 @@ fn drain_inbox(st: &Shared, tx: &mpsc::Sender<(String, String)>) {
         if c == 200 {
             let shape = String::from_utf8_lossy(&sh).into_owned();
             if json_str(&shape, "nonce") == n {
-                let ws = workspace_of(&shape);
-                let blocked = st.lock().unwrap().blocked.contains(&ws);
-                if blocked { st.lock().unwrap().pending.push_back((n.clone(), shape)); }
-                else { spawn_job(st, tx, &n, &shape); }
+                handle_shape(st, tx, &shape, &n);
+                // 由值守单线程写最新读数，客户端不再并发写 cmd.json。
+                put_content("cmd.json", &shape);
             }
         }
         if !sha.is_empty() {
@@ -597,6 +596,31 @@ fn readout(n: &str, rd: &str) {
     println!("回执 {} exit {} ", n, json_scalar(rd, "exit_code"));
 }
 
+/// 唯一的命令受理入口：cmd.json 轮询与 cmd/<nonce>.json inbox 都走这里，靠 seen 去重。
+fn handle_shape(st: &Shared, tx: &mpsc::Sender<(String, String)>, shape: &str, n: &str) {
+    let seen = { let mut s = st.lock().unwrap(); let yes = s.seen.contains(n);
+        if !yes { s.seen.push(n.into()); } yes };
+    if seen { return; }
+    if json_scalar(shape, "quit") == "true" {
+        readout(n, &format!("{{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"{}\",\"exit_code\":0,\"stdout\":\"quit: 值守正常退出，工作缓存 post-save 将触发\",\"stderr\":\"\",\"elapsed_ms\":0,\"run_id\":\"{}\"}}", n, esc(&v("RUN_ID"))));
+        st.lock().unwrap().quit = true;
+    } else if !json_str(shape, "kill").is_empty() {
+        let k = json_str(shape, "kill");
+        let found = { let s = st.lock().unwrap(); s.jobs.iter().any(|j| j.nonce == k) };
+        if found {
+            mark_killed(&k);
+            readout(n, &format!("{{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"{}\",\"exit_code\":0,\"stdout\":\"killed {}\",\"stderr\":\"\",\"elapsed_ms\":0}}", n, k));
+        } else { readout(n, &format!("{{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"{}\",\"exit_code\":2,\"stdout\":\"\",\"stderr\":\"no such job {}\",\"elapsed_ms\":0}}", n, k)); }
+    } else {
+        let ws = workspace_of(shape);
+        let blocked = st.lock().unwrap().blocked.contains(&ws);
+        if blocked {
+            st.lock().unwrap().pending.push_back((n.into(), shape.into()));
+            println!("排队 {} workspace {}（旧 run {} post-save 中）", n, ws, st.lock().unwrap().waiting_run);
+        } else { spawn_job(st, tx, n, shape); }
+    }
+}
+
 fn main() {
     let default_timeout = v("DEFAULT_TIMEOUT").parse::<u64>().unwrap_or(90);
     let poll = (v("POLL_MS").parse::<u64>().unwrap_or(300)).max(100);
@@ -631,32 +655,7 @@ fn main() {
                 etag = hdr(&r.2, "etag");
                 let shape = String::from_utf8_lossy(&b64_decode(&json_str(&r.1, "content"))).into_owned();
                 let n = json_str(&shape, "nonce");
-                if !n.is_empty() {
-                    let seen = { let mut s = st.lock().unwrap(); let yes = s.seen.contains(&n);
-                        if !yes { s.seen.push(n.clone()); } yes };
-                    if !seen {
-                        if json_scalar(&shape, "quit") == "true" {
-                            readout(&n, &format!("{{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"{}\",\"exit_code\":0,\"stdout\":\"quit: 值守正常退出，工作缓存 post-save 将触发\",\"stderr\":\"\",\"elapsed_ms\":0,\"run_id\":\"{}\"}}", n, esc(&v("RUN_ID"))));
-                            st.lock().unwrap().quit = true;
-                        } else if !json_str(&shape, "kill").is_empty() {
-                            let k = json_str(&shape, "kill");
-                            let found = { let s = st.lock().unwrap(); s.jobs.iter().any(|j| j.nonce == k) };
-                            if found {
-                                // 真 kill：共享集合，执行线程 50ms 内 killpg 进程组。
-                                mark_killed(&k);
-                                let rd = format!("{{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"{}\",\"exit_code\":0,\"stdout\":\"killed {}\",\"stderr\":\"\",\"elapsed_ms\":0}}", n, k);
-                                readout(&n, &rd);
-                            } else { readout(&n, &format!("{{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"{}\",\"exit_code\":2,\"stdout\":\"\",\"stderr\":\"no such job {}\",\"elapsed_ms\":0}}", n, k)); }
-                        } else {
-                            let ws = workspace_of(&shape);
-                            let blocked = st.lock().unwrap().blocked.contains(&ws);
-                            if blocked {
-                                st.lock().unwrap().pending.push_back((n.clone(), shape.clone()));
-                                println!("排队 {} workspace {}（旧 run {} post-save 中）", n, ws, st.lock().unwrap().waiting_run);
-                            } else { spawn_job(&st, &tx, &n, &shape); }
-                        }
-                    }
-                }
+                if !n.is_empty() { handle_shape(&st, &tx, &shape, &n); }
             } else if r.0 == 404 {
                 // 形状不存在 = 尚无命令，正常空转；不刷屏、不计费（下次仍条件请求）。
                 etag.clear();
