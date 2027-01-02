@@ -1,30 +1,389 @@
 阶段: bootstrap
-bootstrap GET cmd.json → 403（contents/cmd.json?ref=shell/dev）
-bootstrap GET heartbeat.json → 403（contents/heartbeat.json?ref=shell/dev）
-bootstrap GET lease.json → 403（contents/lease.json?ref=shell/dev）
+bootstrap GET cmd.json → 200（contents/cmd.json?ref=shell/dev）
+bootstrap GET heartbeat.json → 200（contents/heartbeat.json?ref=shell/dev）
+bootstrap GET lease.json → 200（contents/lease.json?ref=shell/dev）
 bootstrap GET jobs.json → 200（contents/jobs.json?ref=shell/dev）
-bootstrap GET out.json → 403（contents/out.json?ref=shell/dev）
+bootstrap GET out.json → 200（contents/out.json?ref=shell/dev）
 阶段: lease_take
-put lease.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 4F5E:27EC38:28D0D2C:7653D07:
-lease 写入未成功，稍后重试
+put lease.json 422 重试 1（自举或并发写入）
+lease 取得 epoch 4 run 53280789010
 阶段: gate_init
 阶段: heartbeat
-值守启动: shell/dev poll 300ms idle 1200s 默认超时 90s 并行 / epoch 0
-put heartbeat.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID EEBD:256865:AC21:1EEA0:6B38D
-cmd.json 读取异常 403（稍后重试）
-put jobs.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 56D6:E55F1:2D4FCF9:82C7818:6
+值守启动: shell/dev poll 300ms idle 1200s 默认超时 90s 并行 / epoch 4
+spawn 34278d4dee70 timeout 300s / workspace scratch / jobs 1 →
+put heartbeat.json 422 重试 1（自举或并发写入）
+put handover.json 422 重试 1（自举或并发写入）
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+put out/34278d4dee70.json 422 重试 1（自举或并发写入）
+put out.json 422 重试 1（自举或并发写入）
+回执 34278d4dee70 exit 0 
+put jobs.json 422 重试 1（自举或并发写入）
+spawn ade2a6bcb7c6 timeout 900s / workspace main / jobs 1 →
+put cmd.json 422 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）
+回执 ade2a6bcb7c6 exit 1 
+put cmd.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+spawn eed8c3adf229 timeout 900s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 eed8c3adf229 exit 0 
+spawn 43fd7d213024 timeout 900s / workspace main / jobs 1 →
+回执 43fd7d213024 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 0b0b4a11c6dd timeout 900s / workspace scratch / jobs 1 →
+回执 0b0b4a11c6dd exit 0 
+spawn c8442bfc72b5 timeout 90s / workspace scratch / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）
+回执 c8442bfc72b5 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn c0bbd39997a4 timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）
+回执 c0bbd39997a4 exit 1 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 414aaffc4b87 timeout 90s / workspace scratch / jobs 1 →
+回执 414aaffc4b87 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）
+spawn e9de48061829 timeout 900s / workspace main / jobs 1 →
+回执 e9de48061829 exit 0 
+spawn edc192acc257 timeout 90s / workspace scratch / jobs 1 →
+回执 edc192acc257 exit 0 
+spawn 2556263d323a timeout 90s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 2556263d323a exit 0 
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put cmd.json 409 重试 1（自举或并发写入）
+spawn 37aa45aada48 timeout 900s / workspace main / jobs 1 →
+回执 37aa45aada48 exit 0 
+spawn d9e5c83ab8d2 timeout 90s / workspace main / jobs 1 →
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+回执 d9e5c83ab8d2 exit 0 
+spawn a5115c9f61de timeout 90s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+回执 a5115c9f61de exit 0 
+spawn 5a209c10c93e timeout 900s / workspace main / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）
+回执 5a209c10c93e exit 0 
+put cmd.json 409 重试 1（自举或并发写入）
+spawn dad3836fb828 timeout 90s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）
+回执 dad3836fb828 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 78c1615c6026 timeout 90s / workspace scratch / jobs 1 →
+回执 78c1615c6026 exit 0 
+spawn bdd074edfd8d timeout 900s / workspace main / jobs 1 →
+put out/bdd074edfd8d.json 409 重试 1（自举或并发写入）
+回执 bdd074edfd8d exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn a31b2a726d70 timeout 90s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put out/a31b2a726d70.json 409 重试 1（自举或并发写入）
+回执 a31b2a726d70 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 88ad3b69a15a timeout 90s / workspace scratch / jobs 1 →
+回执 88ad3b69a15a exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）
+spawn 6f6037f87fe2 timeout 90s / workspace main / jobs 1 →
+回执 6f6037f87fe2 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 658fb9acbe2d timeout 900s / workspace scratch / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）
+回执 658fb9acbe2d exit 2 
+put heartbeat.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 8094cf48ca67 timeout 900s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）
+回执 8094cf48ca67 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn af8d7d9d0dba timeout 900s / workspace scratch / jobs 1 →
+回执 af8d7d9d0dba exit 1 
+put heartbeat.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn cc7db73affda timeout 900s / workspace scratch / jobs 1 →
+回执 cc7db73affda exit 0 
+spawn 177ff48eb39a timeout 90s / workspace scratch / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 177ff48eb39a exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 691d9a8ee1e8 timeout 900s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 691d9a8ee1e8 exit 0 
+spawn 25fb7d74b3a7 timeout 90s / workspace scratch / jobs 1 →
+回执 25fb7d74b3a7 exit 0 
+spawn 7e69f3441863 timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+回执 7e69f3441863 exit 0 
+spawn 318921af3860 timeout 90s / workspace scratch / jobs 1 →
+回执 318921af3860 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+spawn 7719a5b449ab timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）
+put out/7719a5b449ab.json 409 重试 1（自举或并发写入）
+回执 7719a5b449ab exit 0 
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 08722f7bdf92 timeout 300s / workspace scratch / jobs 1 →
+put out/08722f7bdf92.json 409 重试 1（自举或并发写入）
+回执 08722f7bdf92 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+put jobs.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put jobs.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 789ea9dbf8da timeout 900s / workspace main / jobs 1 →
+put out/789ea9dbf8da.json 409 重试 1（自举或并发写入）
+回执 789ea9dbf8da exit 1 
+put heartbeat.json 409 重试 1（自举或并发写入）
+spawn a66c210d82ef timeout 90s / workspace scratch / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 a66c210d82ef exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 3cd837b22202 timeout 900s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put out/3cd837b22202.json 409 重试 1（自举或并发写入）
+回执 3cd837b22202 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）
+spawn 62713b7a9f6f timeout 90s / workspace scratch / jobs 1 →
+回执 62713b7a9f6f exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn a63a189ef7c1 timeout 90s / workspace scratch / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 a63a189ef7c1 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 1d8379ab3119 timeout 900s / workspace main / jobs 1 →
+回执 1d8379ab3119 exit 0 
+spawn 0d5b24247122 timeout 90s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+回执 0d5b24247122 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+spawn e438ffc025fe timeout 900s / workspace scratch / jobs 1 →
+put out/e438ffc025fe.json 409 重试 1（自举或并发写入）
+回执 e438ffc025fe exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 88c0baaab1c8 timeout 90s / workspace scratch / jobs 1 →
+回执 88c0baaab1c8 exit 0 
+spawn 75f20303e4cd timeout 900s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+回执 75f20303e4cd exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn cbfdf90546e3 timeout 90s / workspace scratch / jobs 1 →
+回执 cbfdf90546e3 exit 0 
+spawn 09964349cb3f timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put out.json 409 重试 1（自举或并发写入）
+回执 09964349cb3f exit 0 
+spawn fcbd4fbf7679 timeout 90s / workspace scratch / jobs 1 →
+回执 fcbd4fbf7679 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 9d8a41f06142 timeout 90s / workspace scratch / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put out/9d8a41f06142.json 409 重试 1（自举或并发写入）
+put out.json 409 重试 1（自举或并发写入）
+回执 9d8a41f06142 exit 0 
+spawn 288b7f2963e0 timeout 900s / workspace main / jobs 1 →
+回执 288b7f2963e0 exit 1 
+spawn 88944a15bf8a timeout 90s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+回执 88944a15bf8a exit 0 
+spawn f7b1263eef5a timeout 90s / workspace scratch / jobs 1 →
+put out/f7b1263eef5a.json 409 重试 1（自举或并发写入）
+回执 f7b1263eef5a exit 0 
+spawn e18a33d62f40 timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put heartbeat.json 409 重试 1（自举或并发写入）
+回执 e18a33d62f40 exit 0 
+spawn f5ba3786b018 timeout 90s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）
+回执 f5ba3786b018 exit 0 
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 9b99881005f8 timeout 900s / workspace main / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+回执 9b99881005f8 exit 0 
+spawn ff0207119e77 timeout 90s / workspace scratch / jobs 1 →
+put out/ff0207119e77.json 409 重试 1（自举或并发写入）
+回执 ff0207119e77 exit 0 
+put cmd.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn cd27e1c7c17c timeout 900s / workspace main / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 cd27e1c7c17c exit 0 
+spawn 860143fdd64d timeout 300s / workspace scratch / jobs 1 →
+put out/860143fdd64d.json 409 重试 1（自举或并发写入）
+回执 860143fdd64d exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put jobs.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put heartbeat.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 7d6e6fa4c261 timeout 900s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）
+回执 7d6e6fa4c261 exit 2 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 335be8251537 timeout 90s / workspace scratch / jobs 1 →
+回执 335be8251537 exit 0 
+spawn 7741f8d1c65b timeout 900s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 7741f8d1c65b exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn a93bcc883f60 timeout 90s / workspace scratch / jobs 1 →
+回执 a93bcc883f60 exit 0 
+put cmd.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）
+spawn 7860e349acd7 timeout 90s / workspace scratch / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）
+回执 7860e349acd7 exit 0 
+spawn e2483920e4fb timeout 900s / workspace main / jobs 1 →
+回执 e2483920e4fb exit 0 
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 63ee9ae86a3e timeout 90s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+回执 63ee9ae86a3e exit 0 
+spawn bd44117831fb timeout 900s / workspace main / jobs 1 →
+回执 bd44117831fb exit 2 
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 2a14de78b38d timeout 90s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 2a14de78b38d exit 0 
+spawn 60aee89e850a timeout 900s / workspace main / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）
+回执 60aee89e850a exit 0 
+spawn 2aa67a16ab44 timeout 90s / workspace scratch / jobs 1 →
+put out/2aa67a16ab44.json 409 重试 1（自举或并发写入）
+回执 2aa67a16ab44 exit 0 
 spawn 5ba6675684c7 timeout 90s / workspace main / jobs 1 →
-put handover.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID D938:15CAFD:298F3A9:7834C56:
-交接形状（承接方写）: from 53287936719 → to  / 门闩 ["main"]
-handover 写出：仍在旧 Runner 执行的命令（交给 epoch 0）
-lease 已转给新 run，停止接新命令，收尾后正常退出
-put out/5ba6675684c7.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID DA18:1DC86F:B5BB60:20937D7:6
-put out.json 失败 403 {
-	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID B2DF:3D81C9:BE4CAF:220EC8C:6
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put cmd.json 409 重试 1（自举或并发写入）
+put out.json 409 重试 1（自举或并发写入）
 回执 5ba6675684c7 exit 0 
-值守结束（正常退出 / 让位 / 空闲超时）；工作缓存 post-save 将触发
+put heartbeat.json 409 重试 1（自举或并发写入）
+cmd.json 读取异常 403（稍后重试）
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID C887:3FF993:428179B:46BFB96:
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID C8E4:22ECF:420AFB4:464FF48:6
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID C938:0D99:34B3C91:3824ABA:6B
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+cmd.json 读取异常 403（稍后重试）（同类已抑制 8 次 / 30s）
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID C859:291A7E:44D4039:4917E75:（同类已抑制 9 次 / 30s）
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID C85E:2790E4:42405E7:46843E8:（同类已抑制 10 次 / 30s）
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID C94B:24465B:4267BA6:46B0EA8:（同类已抑制 5 次 / 30s）
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID C8B7:3E6152:42699BA:46A8A74:（同类已抑制 10 次 / 30s）
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+cmd.json 读取异常 403（稍后重试）（同类已抑制 8 次 / 30s）
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID C9D6:316A83:426B1CC:46A86A4:（同类已抑制 10 次 / 30s）
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID CA7B:3E6152:4269D5E:46A8E58:（同类已抑制 5 次 / 30s）
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+cmd.json 读取异常 403（稍后重试）（同类已抑制 9 次 / 30s）
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID CAAE:24465B:426A8C8:46B3F8B:（同类已抑制 10 次 / 30s）
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID CAB6:279B5C:431BD6E:475A2CA:（同类已抑制 5 次 / 30s）
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID CABA:1B761E:411B377:455CEE8:（同类已抑制 10 次 / 30s）
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+cmd.json 读取异常 403（稍后重试）（同类已抑制 7 次 / 30s）
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID CAEC:1CA277:42D5249:471DA9B:（同类已抑制 10 次 / 30s）
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID CAF1:0D99:34B9A71:382B03D:6B（同类已抑制 8 次 / 30s）
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID CAF3:0E1F:3565CA1:38DFD5B:6B（同类已抑制 5 次 / 30s）
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+cmd.json 读取异常 403（稍后重试）（同类已抑制 7 次 / 30s）
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID CB64:18567E:4127ACD:456C5D1:（同类已抑制 10 次 / 30s）
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID CB6A:22A06:4319A87:475B971:6（同类已抑制 5 次 / 30s）
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID CB71:1B761E:411E5C0:456050B:（同类已抑制 11 次 / 30s）
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+cmd.json 读取异常 403（稍后重试）（同类已抑制 8 次 / 30s）
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID CBD4:135315:430D370:474BB17:（同类已抑制 11 次 / 30s）
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID CBD7:1C08B1:428BC06:46CC908:（同类已抑制 5 次 / 30s）
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID CBE5:5E50:534F4D1:5790660:6B（同类已抑制 6 次 / 30s）
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53273497670 → to 53280789010 / 门闩 ["main", "rust-build", "zela-web"]
