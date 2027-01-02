@@ -57,3 +57,15 @@ spawn 6e540d7b4e04 timeout 300s / workspace scratch / jobs 1 →
 回执 6e540d7b4e04 exit 0 
 spawn d0479bfb5efc timeout 90s / workspace main / jobs 1 →
 回执 d0479bfb5efc exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn d03903f8a805 timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）
+put ack/fc8bd0d7d315.json 409 重试 1（自举或并发写入）
+spawn fc8bd0d7d315 timeout 90s / workspace scratch / jobs 2 →
+回执 d03903f8a805 exit 0 
+回执 fc8bd0d7d315 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 5 次 / 30s）
+put ack/cfd610a7caf3.json 409 重试 1（自举或并发写入）
+spawn cfd610a7caf3 timeout 90s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）
+spawn 3835190d65a7 timeout 90s / workspace main / jobs 2 →
