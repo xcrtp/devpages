@@ -24,3 +24,4 @@ put heartbeat.json 409 重试 1（自举或并发写入）
 回执 ade2a6bcb7c6 exit 1 
 put cmd.json 409 重试 1（自举或并发写入）
 put jobs.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
