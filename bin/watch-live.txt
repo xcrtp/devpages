@@ -478,3 +478,4 @@ put heartbeat.json 失败 403 {
 put jobs.json 失败 403 {
 	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 8F65:A1B0F:178E98F:25FE2E6:6（同类已抑制 13 次 / 30s）
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 4 次 / 30s）
+put heartbeat.json 409 重试 1（自举或并发写入）
