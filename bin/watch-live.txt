@@ -223,3 +223,11 @@ put jobs.json 409 重试 1（自举或并发写入）
 spawn da3bee23eb35 timeout 900s / workspace main / jobs 1 →
 回执 da3bee23eb35 exit 0 
 spawn 3f5eaff7a1c3 timeout 90s / workspace scratch / jobs 1 →
+put out/3f5eaff7a1c3.json 409 重试 1（自举或并发写入）
+回执 3f5eaff7a1c3 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put heartbeat.json 409 重试 1（自举或并发写入）
+spawn 89689cf96c35 timeout 90s / workspace scratch / jobs 1 →
+回执 89689cf96c35 exit 0 
+spawn 717bb5f68de1 timeout 90s / workspace scratch / jobs 1 →
+回执 717bb5f68de1 exit 0 
