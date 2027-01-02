@@ -220,3 +220,18 @@ put out/8f9d39e83ac8.json 409 重试 1（自举或并发写入）
 回执 8f9d39e83ac8 exit 0 
 spawn cbeb81e89eac timeout 90s / workspace main / jobs 1 →
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+put out/cbeb81e89eac.json 409 重试 1（自举或并发写入）
+put out.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 cbeb81e89eac exit 0 
+spawn b184189bff15 timeout 900s / workspace scratch / jobs 1 →
+回执 b184189bff15 exit 0 
+put cmd.json 409 重试 1（自举或并发写入）
+spawn ce84e847fcc8 timeout 900s / workspace scratch / jobs 1 →
+回执 ce84e847fcc8 exit 1 
+spawn 18466ba33b97 timeout 90s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+put out.json 409 重试 1（自举或并发写入）
+回执 18466ba33b97 exit 0 
+spawn 537a80835dae timeout 900s / workspace main / jobs 1 →
+回执 537a80835dae exit 0 
+put cmd.json 409 重试 1（自举或并发写入）
