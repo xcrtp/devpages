@@ -114,3 +114,5 @@ put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 �
 回执 953f91042c6c exit 0 
 put ack/770ce9e5e4f5.json 409 重试 1（自举或并发写入）
 spawn 770ce9e5e4f5 timeout 300s / workspace scratch / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）
+回执 770ce9e5e4f5 exit 0 
