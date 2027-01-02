@@ -87,3 +87,14 @@ put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 �
 put cmd.json 409 重试 1（自举或并发写入）
 回执 452e5641efb1 exit 0 
 spawn 62c19d277954 timeout 90s / workspace main / jobs 1 →
+回执 62c19d277954 exit 0 
+spawn 61d2754ab670 timeout 90s / workspace main / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）
+回执 61d2754ab670 exit 0 
+交接形状（承接方写）: from 53294444055 → to 53295281099 / 门闩 ["main", "rust-build", "zela-web"]
+put lease.json 409 重试 1（自举或并发写入）
+handover 写出：仍在旧 Runner 执行的命令（交给 epoch 2）
+lease 已转给新 run，停止接新命令，收尾后正常退出
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+值守结束（正常退出 / 让位 / 空闲超时）；工作缓存 post-save 将触发
