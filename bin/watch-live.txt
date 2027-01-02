@@ -21,3 +21,10 @@ put out/61d2754ab670.json 422 重试 1（自举或并发写入）
 put out/61d2754ab670.json 409 重试 2（自举或并发写入）
 put out.json 422 重试 1（自举或并发写入）
 回执 61d2754ab670 exit 0 
+put ack/b9cc63af070c.json 409 重试 1（自举或并发写入）
+spawn b9cc63af070c timeout 90s / workspace scratch / jobs 1 →
+put cmd.json 422 重试 1（自举或并发写入）
+门闩解除：旧 run 53294444055 completed，放行 0 条
+回执 b9cc63af070c exit 0 
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 0dcbb1cc8f18 timeout 90s / workspace scratch / jobs 1 →
