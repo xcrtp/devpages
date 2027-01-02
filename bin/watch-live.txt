@@ -80,3 +80,7 @@ spawn a31b2a726d70 timeout 90s / workspace main / jobs 1 →
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
 put out/a31b2a726d70.json 409 重试 1（自举或并发写入）
 回执 a31b2a726d70 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 88ad3b69a15a timeout 90s / workspace scratch / jobs 1 →
+回执 88ad3b69a15a exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）
