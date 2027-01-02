@@ -1,0 +1,1 @@
+{"schema":"hub-cmd/1","nonce":"b44040deef5d","cmd":"cat blob40k.bin.part0 blob40k.bin.part1 blob40k.bin.part2 > blob40k.bin && rm -f blob40k.bin.part0 blob40k.bin.part1 blob40k.bin.part2 && sha256sum blob40k.bin | cut -c1-12","cwd":".","timeout":900}
