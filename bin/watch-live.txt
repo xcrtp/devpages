@@ -262,3 +262,6 @@ put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 �
 回执 7574a88a2697 exit 0 
 put jobs.json 409 重试 1（自举或并发写入）
 spawn 34278d4dee70 timeout 300s / workspace scratch / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+put out.json 409 重试 1（自举或并发写入）
+回执 34278d4dee70 exit 0 
