@@ -112,3 +112,7 @@ spawn 480a12c08b0e timeout 90s / workspace scratch / jobs 1 →
 spawn b9c28a13e992 timeout 2s / workspace main / jobs 1 →
 回执 b9c28a13e992 exit 124 
 put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+spawn 5b7042f94b8c timeout 90s / workspace main / jobs 1 →
+spawn 483a08b29686 timeout 90s / workspace main / jobs 2 →
+回执 5b7042f94b8c exit 0 
