@@ -36,3 +36,9 @@ spawn 51ddefae021a timeout 90s / workspace scratch / jobs 2 →
 put ack/9472fbbd216b.json 409 重试 1（自举或并发写入）
 spawn 9472fbbd216b timeout 90s / workspace scratch / jobs 1 →
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+put ack/bec0a0882c23.json 409 重试 1（自举或并发写入）
+spawn bec0a0882c23 timeout 900s / workspace main / jobs 2 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+put out/9472fbbd216b.json 409 重试 1（自举或并发写入）
+回执 9472fbbd216b exit 0 
+put out/bec0a0882c23.json 409 重试 1（自举或并发写入）
