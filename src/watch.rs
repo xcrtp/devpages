@@ -1,7 +1,7 @@
 // loom-watch：值守轮询的 Rust 实现。纯 std，无第三方依赖。
 // 取代原 /tmp/watch.py：并行 JOBS、lease CAS 原子替换、workspace 交接门闩、
 // 90s 默认超时、按 nonce 回执。所有形状与 checks/shapes.json 对齐。
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::env;
 use std::fs;
 use std::io::Write;
@@ -177,6 +177,12 @@ static KILLED: std::sync::Mutex<std::collections::BTreeSet<String>> =
 fn killed(n: &str) -> bool { KILLED.lock().unwrap().contains(n) }
 fn mark_killed(n: &str) { KILLED.lock().unwrap().insert(n.into()); }
 fn clear_killed(n: &str) { KILLED.lock().unwrap().remove(n); }
+// wait 精细管理：kill 一个等待中的 nonce 即取消，不再占形状层槽位。
+static CANCEL: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+fn cancelled(n: &str) -> bool { CANCEL.lock().unwrap().contains(n) }
+fn mark_cancelled(n: &str) { CANCEL.lock().unwrap().insert(n.into()); }
+fn clear_cancelled(n: &str) { CANCEL.lock().unwrap().remove(n); }
 
 static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 fn curl(method: &str, url: &str, body: Option<&str>, extra: &[&str], timeout: u64) -> (u16, String, String) {
@@ -296,7 +302,7 @@ fn get_shape(path: &str) -> Option<(String, String)> {
 #[derive(Clone)]
 struct Job { nonce: String, cmd: String, workspace: String, started: f64, timeout: u64, shape: String }
 struct State {
-    jobs: Vec<Job>, pending: VecDeque<(String, String)>, blocked: Vec<String>, waiting_run: String,
+    jobs: Vec<Job>, waiting: Vec<Job>, pending: VecDeque<(String, String)>, blocked: Vec<String>, waiting_run: String,
     epoch: u64, mine: bool, quit: bool, handover_done: bool, seen: Vec<String>,
     seen_handover: String, prev_run: String, default_timeout: u64,
 }
@@ -383,15 +389,22 @@ fn heartbeat(st: Shared) {
     loop {
         let s = st.lock().unwrap();
         let ns: Vec<String> = s.jobs.iter().map(|j| j.nonce.clone()).collect();
-        let obj = format!("{{\"schema\":\"hub-heartbeat/1\",\"session\":\"{}\",\"at\":\"{}\",\"nonce\":\"{}\",\"branch\":\"{}\",\"reason\":\"{}\",\"busy_nonce\":\"{}\",\"jobs\":{},\"pending\":{},\"blocked_workspaces\":\"{}\",\"epoch\":{},\"run_id\":\"{}\"}}",
-            esc(&v("SESSION")), iso(), ns.join(","), br(), if ns.is_empty() { "idle" } else { "busy" },
-            ns.join(","), ns.len(), s.pending.len(), s.blocked.join(","), s.epoch, esc(&v("RUN_ID")));
+        let wn: Vec<String> = s.waiting.iter().map(|j| j.nonce.clone()).collect();
+        let reason = if !s.jobs.is_empty() { "busy".to_string() }
+            else if !s.waiting.is_empty() { format!("waiting:{}", wn.join(",")) } else { "idle".to_string() };
+        let obj = format!("{{\"schema\":\"hub-heartbeat/1\",\"session\":\"{}\",\"at\":\"{}\",\"nonce\":\"{}\",\"branch\":\"{}\",\"reason\":\"{}\",\"busy_nonce\":\"{}\",\"jobs\":{},\"waiting\":{},\"pending\":{},\"blocked_workspaces\":\"{}\",\"epoch\":{},\"run_id\":\"{}\"}}",
+            esc(&v("SESSION")), iso(), ns.join(","), br(), reason,
+            ns.join(","), ns.len(), wn.len(), s.pending.len(), s.blocked.join(","), s.epoch, esc(&v("RUN_ID")));
         drop(s);
         put_content("heartbeat.json", &obj);
         thread::sleep(Duration::from_secs(5));
     }
 }
 
+fn blocked_reason(blocked: &[String], waiting_run: &str, epoch: u64) -> String {
+    if blocked.is_empty() { return String::new(); }
+    format!("{} ← 等旧 run {} post-save（handover epoch {}）", blocked.join(","), waiting_run, epoch)
+}
 fn jobs_dump(st: &Shared) {
     let s = st.lock().unwrap();
     let items: Vec<String> = s.jobs.iter().map(|j| {
@@ -401,9 +414,16 @@ fn jobs_dump(st: &Shared) {
     }).collect();
     let pend: Vec<String> = s.pending.iter().map(|(n, sh)| format!("{{\"nonce\":\"{}\",\"cmd\":\"{}\",\"workspace\":\"{}\"}}",
         n, esc(&json_str(sh, "cmd")), esc(&workspace_of(sh)))).collect();
-    let obj = format!("{{\"schema\":\"hub-jobs/1\",\"epoch\":{},\"run_id\":\"{}\",\"count\":{},\"default_timeout\":{},\"at\":\"{}\",\"jobs\":[{}],\"pending\":[{}],\"blocked_workspaces\":\"{}\",\"waiting_run\":\"{}\"}}",
-        s.epoch, esc(&v("RUN_ID")), items.len(), s.default_timeout, iso(), items.join(","), pend.join(","),
-        s.blocked.join(","), esc(&s.waiting_run));
+    let waits: Vec<String> = s.waiting.iter().map(|j| {
+        let el = now() - j.started;
+        format!("{{\"nonce\":\"{}\",\"cmd\":\"\",\"signal\":\"{}\",\"elapsed_ms\":{},\"timeout\":{},\"remaining_ms\":{},\"wait\":true}}",
+            j.nonce, esc(&json_str(&json_obj_seg(&j.shape, "wait"), "signal")),
+            (el*1000.0) as u64, j.timeout, ((j.timeout as f64 - el).max(0.0)*1000.0) as u64)
+    }).collect();
+    let reason = blocked_reason(&s.blocked, &s.waiting_run, s.epoch);
+    let obj = format!("{{\"schema\":\"hub-jobs/1\",\"epoch\":{},\"run_id\":\"{}\",\"count\":{},\"default_timeout\":{},\"at\":\"{}\",\"jobs\":[{}],\"waiting\":[{}],\"pending\":[{}],\"blocked_workspaces\":\"{}\",\"blocked_reason\":\"{}\",\"waiting_run\":\"{}\"}}",
+        s.epoch, esc(&v("RUN_ID")), items.len(), s.default_timeout, iso(), items.join(","), waits.join(","), pend.join(","),
+        s.blocked.join(","), esc(&reason), esc(&s.waiting_run));
     drop(s);
     put_content("jobs.json", &obj);
 }
@@ -436,10 +456,15 @@ fn write_handover_by(st: &Shared, from_run: &str, to_epoch: u64, to_run: &str) {
             ((j.timeout as f64 - el).max(0.0)*1000.0) as u64, esc(from_run))
     }).collect();
     let from_epoch = s.epoch; drop(s);
+    let waits: Vec<String> = { let s = st.lock().unwrap(); s.waiting.iter().map(|j|
+        format!("{{\"nonce\":\"{}\",\"cmd\":\"\",\"elapsed_ms\":{},\"remaining_ms\":{},\"run_id\":\"{}\",\"wait\":true}}",
+            esc(&j.nonce), ((now()-j.started)*1000.0) as u64,
+            ((j.timeout as f64 - (now()-j.started)).max(0.0)*1000.0) as u64, esc(from_run))).collect() };
     let wsu = handover_domains();
     let wsj: Vec<String> = wsu.iter().map(|w| format!("\"{}\"", esc(w))).collect();
     let obj = format!("{{\"schema\":\"hub-handover/1\",\"from_epoch\":{},\"from_run\":\"{}\",\"to_epoch\":{},\"to_run\":\"{}\",\"at\":\"{}\",\"jobs\":[{}],\"workspaces\":[{}],\"cache_key\":\"{}\"}}",
-        from_epoch, esc(from_run), to_epoch, esc(to_run), iso(), items.join(","), wsj.join(","),
+        from_epoch, esc(from_run), to_epoch, esc(to_run), iso(),
+        [items, waits].concat().join(","), wsj.join(","),
         esc(&fs::read_to_string("/tmp/work-cache-key").unwrap_or_default().trim().to_string()));
     put_content("handover.json", &obj);
     println!("交接形状（承接方写）: from {} → to {} / 门闩 {:?}", from_run, to_run, wsu);
@@ -581,6 +606,8 @@ fn execute_job(st: Shared, tx: mpsc::Sender<(String, String)>, j: Job) {
         esc(&fs::read_to_string("/tmp/work-cache-hit").unwrap_or_default().trim()),
         esc(&fs::read_to_string("/tmp/work-cache-matched").unwrap_or_default().trim()),
         esc(&fs::read_to_string("/tmp/work-cache-key").unwrap_or_default().trim()), esc(&v("RUN_ID")), ep, j.timeout, esc(&j.workspace));
+    rd.push_str(&format!(",\"work_cache_paths\":\"{}\"",
+        esc(&fs::read_to_string("/tmp/work-cache-paths").unwrap_or_default().trim().replace('\n', ","))));
     if !step_readouts.is_empty() { rd.push_str(&format!(",\"step_readouts\":[{}]", step_readouts.join(","))); }
     if let Some(raw) = &upload_raw {
         rd.push_str(&format!(",\"upload_written\":true,\"upload_path\":\"{}\",\"upload_size\":{},\"upload_sha12\":\"{}\"",
@@ -626,21 +653,96 @@ fn readout(n: &str, rd: &str) {
     println!("回执 {} exit {} ", n, json_scalar(rd, "exit_code"));
 }
 
+
+// ── Wait signal：形状层等待，不 spawn bash、不占执行线程 ───────────────
+fn wait_readout(nonce: &str, result: &str, signal: &str, at: &str, by: &str,
+                elapsed_ms: u64, run_id: &str, epoch: u64, timeout: u64, workspace: &str) -> String {
+    let rc = match result { "signaled" => 0, "timeout" => 124, _ => 137 };
+    format!("{{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"{}\",\"exit_code\":{},\"stdout\":\"\",\"stderr\":\"{}\",\"elapsed_ms\":{},\"wait_result\":\"{}\",\"wait_signal\":\"{}\",\"signal_at\":\"{}\",\"signal_by\":\"{}\",\"run_id\":\"{}\",\"epoch\":{},\"timeout\":{},\"workspace\":\"{}\"}}",
+        esc(nonce), rc, if rc == 124 { "timeout" } else { "" }, elapsed_ms,
+        esc(result), esc(signal), esc(at), esc(by), esc(run_id), epoch, timeout, esc(workspace))
+}
+/// 每 1s 泵一次：信号检查走 ETag 条件请求（304 不计费），latch 先到也认。
+fn wait_pump(st: &Shared, tx: &mpsc::Sender<(String, String)>, etags: &mut BTreeMap<String, String>) {
+    let waits: Vec<Job> = { st.lock().unwrap().waiting.clone() };
+    if waits.is_empty() { return; }
+    let ep = st.lock().unwrap().epoch;
+    for w in waits {
+        if cancelled(&w.nonce) { continue; }
+        let wobj = json_obj_seg(&w.shape, "wait");
+        let name = json_str(&wobj, "signal");
+        let since: u64 = json_scalar(&wobj, "since").parse().unwrap_or(0);
+        let el = now() - w.started;
+        let mut result: String = if el >= w.timeout as f64 { "timeout".to_string() } else { String::new() };
+        let (mut at, mut by) = (String::new(), String::new());
+        if result.is_empty() && !name.is_empty() {
+            let path = format!("signal/{}.json", name);
+            let et = etags.get(&name).cloned().unwrap_or_default();
+            let r = api_etag(&refq(&path), &et);
+            if r.0 == 200 {
+                let sh = String::from_utf8_lossy(&b64_decode(&json_str(&r.1, "content"))).into_owned();
+                at = json_scalar(&sh, "at_epoch"); by = json_str(&sh, "by");
+                let ae: u64 = at.parse().unwrap_or(0);
+                if since == 0 || ae >= since { result = "signaled".into(); }
+                let e = hdr(&r.2, "etag"); if !e.is_empty() { etags.insert(name.clone(), e); }
+            } else if r.0 == 404 { etags.remove(&name); }
+            // 304：无变化；其余：下拍再试，不刷屏
+        }
+        if result.is_empty() { continue; }
+        mark_cancelled(&w.nonce);
+        st.lock().unwrap().waiting.retain(|j| j.nonce != w.nonce);
+        let rd = wait_readout(&w.nonce, &result, &name, &at, &by, (el * 1000.0) as u64,
+            &v("RUN_ID"), ep, w.timeout, &w.workspace);
+        let _ = tx.send((w.nonce.clone(), rd));
+        println!("wait {} → {}（{}ms，{}）", w.nonce, result, (el * 1000.0) as u64, name);
+    }
+}
 /// 唯一的命令受理入口：cmd.json 轮询与 cmd/<nonce>.json inbox 都走这里，靠 seen 去重。
 fn handle_shape(st: &Shared, tx: &mpsc::Sender<(String, String)>, shape: &str, n: &str) {
     let seen = { let mut s = st.lock().unwrap(); let yes = s.seen.iter().any(|x| x == n);
         if !yes { s.seen.push(n.into()); } yes };
     if seen { return; }
+    // 受理形状先落地：客户端重提交前查 ack，不再与 inbox 删除互相撞出假阴性。
+    put_bytes(&format!("ack/{}.json", n), format!(
+        "{{\"schema\":\"hub-ack/1\",\"nonce\":\"{}\",\"run_id\":\"{}\",\"at_epoch\":{}}}",
+        esc(n), esc(&v("RUN_ID")), now() as u64).as_bytes());
     if json_scalar(shape, "quit") == "true" {
         readout(n, &format!("{{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"{}\",\"exit_code\":0,\"stdout\":\"quit: 值守正常退出，工作缓存 post-save 将触发\",\"stderr\":\"\",\"elapsed_ms\":0,\"run_id\":\"{}\"}}", n, esc(&v("RUN_ID"))));
         st.lock().unwrap().quit = true;
     } else if !json_str(shape, "kill").is_empty() {
         let k = json_str(shape, "kill");
         let found = { let s = st.lock().unwrap(); s.jobs.iter().any(|j| j.nonce == k) };
-        if found {
+        let waits: Vec<Job> = { let mut s = st.lock().unwrap();
+            let hit: Vec<Job> = s.waiting.iter().filter(|j| j.nonce == k).cloned().collect();
+            s.waiting.retain(|j| j.nonce != k); hit };
+        if !waits.is_empty() {
+            for w in waits {
+                mark_cancelled(&w.nonce);
+                let rd = wait_readout(&w.nonce, "cancelled",
+                    &json_str(&json_obj_seg(&w.shape, "wait"), "signal"), "", "",
+                    ((now() - w.started) * 1000.0) as u64, &v("RUN_ID"),
+                    st.lock().unwrap().epoch, w.timeout, &w.workspace);
+                let _ = tx.send((w.nonce.clone(), rd));
+            }
+            readout(n, &format!("{{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"{}\",\"exit_code\":0,\"stdout\":\"killed wait {}\",\"stderr\":\"\",\"elapsed_ms\":0}}", n, k));
+        } else if found {
             mark_killed(&k);
             readout(n, &format!("{{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"{}\",\"exit_code\":0,\"stdout\":\"killed {}\",\"stderr\":\"\",\"elapsed_ms\":0}}", n, k));
         } else { readout(n, &format!("{{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"{}\",\"exit_code\":2,\"stdout\":\"\",\"stderr\":\"no such job {}\",\"elapsed_ms\":0}}", n, k)); }
+    } else if !json_obj_seg(shape, "wait").is_empty() {
+        let wobj = json_obj_seg(shape, "wait");
+        let name = json_str(&wobj, "signal");
+        if name.is_empty() {
+            readout(n, &format!("{{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"{}\",\"exit_code\":2,\"stdout\":\"\",\"stderr\":\"wait 缺 signal\",\"elapsed_ms\":0}}", n));
+        } else {
+            let timeout = json_scalar(shape, "timeout").parse::<u64>()
+                .unwrap_or_else(|_| st.lock().unwrap().default_timeout);
+            let j = Job { nonce: n.into(), cmd: String::new(), workspace: "scratch".into(),
+                started: now(), timeout, shape: shape.into() };
+            clear_cancelled(n);
+            st.lock().unwrap().waiting.push(j);
+            println!("wait {} 等信号 {} / {}s（形状层，不 spawn bash）", n, name, timeout);
+        }
     } else {
         let ws = workspace_of(shape);
         let blocked = st.lock().unwrap().blocked.contains(&ws);
@@ -655,7 +757,7 @@ fn main() {
     let default_timeout = v("DEFAULT_TIMEOUT").parse::<u64>().unwrap_or(90);
     let poll = (v("POLL_MS").parse::<u64>().unwrap_or(300)).max(100);
     let idle = v("IDLE_MIN").parse::<u64>().unwrap_or(20) * 60;
-    let st: Shared = Arc::new(Mutex::new(State { jobs: vec![], pending: VecDeque::new(), blocked: vec![],
+    let st: Shared = Arc::new(Mutex::new(State { jobs: vec![], waiting: vec![], pending: VecDeque::new(), blocked: vec![],
         waiting_run: String::new(), epoch: 0, mine: false, quit: false, handover_done: false,
         seen: vec![], seen_handover: String::new(), prev_run: String::new(), default_timeout }));
     println!("阶段: bootstrap"); bootstrap(&st);
@@ -666,6 +768,7 @@ fn main() {
     let (tx, rx) = mpsc::channel::<(String, String)>();
     let mut deadline = now() + idle as f64; let mut etag = String::new();
     let mut last_dump = 0.0f64; let mut last_lease_check = 0.0f64; let mut last_inbox = 0.0f64;
+    let mut last_wait_pump = 0.0f64; let mut signal_etags: BTreeMap<String, String> = BTreeMap::new();
     println!("值守启动: {} poll {}ms idle {}s 默认超时 {}s 并行 / epoch {}", br(), poll, idle, default_timeout, st.lock().unwrap().epoch);
     loop {
         let t = now();
@@ -694,14 +797,17 @@ fn main() {
             }
         }
         if t - last_inbox > 0.3 { last_inbox = t; drain_inbox(&st, &tx); }
+        if t - last_wait_pump > 1.0 { last_wait_pump = t; wait_pump(&st, &tx, &mut signal_etags); }
         gate_watch(&st); gate_release(&st, &tx);
         while let Ok((n, rd)) = rx.try_recv() {
-            st.lock().unwrap().jobs.retain(|j| j.nonce != n); readout(&n, &rd);
+            { let mut s = st.lock().unwrap(); s.jobs.retain(|j| j.nonce != n); s.waiting.retain(|j| j.nonce != n); }
+            readout(&n, &rd);
         }
         if now() - last_dump > 2.0 { last_dump = now(); jobs_dump(&st); }
-        let (q, hd, nj, np) = { let s = st.lock().unwrap(); (s.quit, s.handover_done, s.jobs.len(), s.pending.len()) };
-        if (q || hd) && nj == 0 && np == 0 { break; }
-        if nj == 0 && np == 0 { if now() > deadline { break; } } else { deadline = now() + idle as f64; }
+        let (q, hd, nj, np, nw) = { let s = st.lock().unwrap();
+            (s.quit, s.handover_done, s.jobs.len(), s.pending.len(), s.waiting.len()) };
+        if (q || hd) && nj == 0 && np == 0 && nw == 0 { break; }
+        if nj == 0 && np == 0 && nw == 0 { if now() > deadline { break; } } else { deadline = now() + idle as f64; }
         thread::sleep(Duration::from_millis(poll));
     }
     jobs_dump(&st);
@@ -837,4 +943,36 @@ mod throttle_tests {
         let n = LOG_SUPPRESSED.lock().unwrap().remove("k").unwrap_or(0);
         assert_eq!(n, 1);
     }
+    #[test] fn wait回执形状_signaled_timeout_cancelled() {
+        let a = wait_readout("n1", "signaled", "sig-A", "1700000000", "loom", 1200, "run1", 5, 90, "scratch");
+        assert_eq!(json_str(&a, "wait_result"), "signaled");
+        assert_eq!(json_scalar(&a, "exit_code"), "0");
+        assert_eq!(json_str(&a, "signal_at"), "1700000000");
+        let b = wait_readout("n2", "timeout", "sig-B", "", "", 90000, "run1", 5, 90, "scratch");
+        assert_eq!(json_scalar(&b, "exit_code"), "124");
+        assert_eq!(json_str(&b, "stderr"), "timeout");
+        let c = wait_readout("n3", "cancelled", "sig-C", "", "", 100, "run1", 5, 90, "scratch");
+        assert_eq!(json_scalar(&c, "exit_code"), "137");
+    }
+    #[test] fn 阻塞原因读数_给得出理由() {
+        assert!(blocked_reason(&[], "r", 1).is_empty());
+        let r = blocked_reason(&["main".into(), "rust-build".into()], "53287936719", 5);
+        assert!(r.contains("main,rust-build"));
+        assert!(r.contains("post-save"));
+        assert!(r.contains("53287936719"));
+    }
+    #[test] fn cancel集合_标记与清理() {
+        let n = "unit-cancel-1";
+        clear_cancelled(n); assert!(!cancelled(n));
+        mark_cancelled(n); assert!(cancelled(n));
+        clear_cancelled(n); assert!(!cancelled(n));
+    }
+    #[test] fn wait形状解析_signal与since() {
+        let sh = r#"{"schema":"hub-cmd/1","nonce":"n","cmd":"","timeout":90,"wait":{"signal":"sig-A","since":123}}"#;
+        let w = json_obj_seg(sh, "wait");
+        assert_eq!(json_str(&w, "signal"), "sig-A");
+        assert_eq!(json_scalar(&w, "since"), "123");
+        assert!(json_obj_seg(sh, "nope").is_empty());
+    }
+
 }
