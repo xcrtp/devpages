@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"1575b1f61ec9","cmd":"cd /home/runner/work/devpages/devpages && rm -f zela-git.tar.gz.part-* && split -b 90M -d zela-git.tar.gz zela-git.tar.gz.part- && ls -lh zela-git.tar.gz.part-* && sha256sum zela-git.tar.gz | cut -c1-12","cwd":".","timeout":900,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"953f91042c6c","cmd":"","cwd":".","timeout":300,"workspace":"scratch","put":"zela-git.tar.gz.part-00"}
