@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"5ba6675684c7","cmd":"nohup bash finish7.sh > /tmp/finish7.log 2>&1 & echo pid=$!; sleep 20; tail -18 /tmp/finish7.log","cwd":".","timeout":90,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"6d689c1b75e5","cmd":"echo ===log; tail -12 /tmp/finish7.log 2>/dev/null | cut -c1-170; echo ===zela; ls -d /tmp/zela 2>/dev/null || echo NO_ZELA; echo ===apk; ls -l /tmp/zela-studio.apk 2>/dev/null || echo NO_APK; echo ===proc; ps -eo pid,etime,args | tail -5 | cut -c1-140","cwd":".","timeout":900,"workspace":"scratch"}
