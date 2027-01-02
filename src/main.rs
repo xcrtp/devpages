@@ -1240,45 +1240,27 @@ fn wait_timeout() -> u64 {
 /// 提交一份命令形状：cmd.json（最新一条兼容读数）+ cmd/<nonce>.json（并行 inbox，唯一路径）。
 /// 409 重试；两处都是覆盖式/唯一路径，可安全重提交。
 fn submit_shape(shape: &str, br: &str, nonce: &str) -> bool {
-    // 执行依据先落：cmd/<nonce>.json 是唯一路径，并发提交互不覆盖。
+    // 执行依据唯一：cmd/<nonce>.json 是按 nonce 的唯一路径，并发提交互不覆盖。
+    // cmd.json 由值守单线程写最新读数，客户端不碰，消除并发 sha 冲突。
     let inbox = format!("contents/cmd/{}.json", nonce);
-    // 覆盖式唯一路径：已存在则带 sha 更新，避免重提交吃 422。
-    let isha = api("GET", &format!("{}?ref={}", inbox, br), None)
-        .map(|x| json_str(&x, "sha")).unwrap_or_default();
-    let shaf = if isha.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", isha) };
-    let ibody = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
-        nonce, b64_encode(shape.as_bytes()), br, shaf);
-    let mut inbox_ok = api("PUT", &inbox, Some(&ibody)).map(|x| x.contains("\"content\"")).unwrap_or(false);
-    // cmd.json 只作最新一条兼容读数；失败不影响 inbox 执行依据。
     for attempt in 0..4 {
-        let bust = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos()).unwrap_or(0);
-        let existing = api("GET", &format!("contents/cmd.json?ref={}&n={}", br, bust), None)
-            .map(|x| json_str(&x, "sha")).unwrap_or_default();
-        let extra = if existing.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", existing) };
-        let body = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
-            nonce, b64_encode(shape.as_bytes()), br, extra);
-        match api("PUT", "contents/cmd.json", Some(&body)) {
-            Some(x) if x.contains("\"content\"") => return true,
-            Some(x) if x.contains("409") || x.contains("is at ") => {
-                std::thread::sleep(std::time::Duration::from_millis(400 * (attempt + 1)));
-                continue;
-            },
-            Some(x) => { println!("cmd.json 读数提交异常: {}", x.trim()); break; },
-            None => break,
-        }
-    }
-    if !inbox_ok {
-        // 唯一一次兜底：inbox 首写失败则重试一次
         let isha = api("GET", &format!("{}?ref={}", inbox, br), None)
             .map(|x| json_str(&x, "sha")).unwrap_or_default();
         let shaf = if isha.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", isha) };
         let ibody = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
             nonce, b64_encode(shape.as_bytes()), br, shaf);
-        inbox_ok = api("PUT", &inbox, Some(&ibody)).map(|x| x.contains("\"content\"")).unwrap_or(false);
+        match api("PUT", &inbox, Some(&ibody)) {
+            Some(x) if x.contains("\"content\"") => return true,
+            Some(x) if x.contains("409") || x.contains("is at ") => {
+                std::thread::sleep(std::time::Duration::from_millis(300 * (attempt + 1)));
+                continue;
+            },
+            Some(x) => { println!("提交命令失败: {}", x.trim()); return false; },
+            None => { println!("❌ 提交命令失败（会话分支可能不存在）"); return false; }
+        }
     }
-    if !inbox_ok { println!("❌ inbox 形状未写入，命令无法被值守受理"); }
-    inbox_ok
+    println!("❌ 提交命令失败：inbox 并发写入重试 4 次仍未成功");
+    false
 }
 
 fn shell_submit(shape: &str) -> Option<String> {
