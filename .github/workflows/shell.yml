@@ -102,6 +102,7 @@ jobs:
               f.write("set -e\n")
               for c in setups: f.write(c + "\n")
           with open("/tmp/work-cache-key", "w") as f: f.write(key)
+          with open("/tmp/work-cache-paths", "w") as f: f.write(",".join(paths))
           script = m.get("setup_script") or ""
           if script:
               u = "https://api.github.com/repos/" + repo + "/contents/" + script + "?ref=main"
