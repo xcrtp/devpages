@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"a5e9dd546e19","cmd":"echo ALIVE; date -u; hostname; ls -d /tmp/zela-upstream 2>/dev/null || echo NO_UPSTREAM; ls -d /tmp/zela 2>/dev/null || echo NO_ZELA","cwd":".","timeout":90,"workspace":"scratch"}
+{"schema":"hub-cmd/1","nonce":"109a788ee69d","cmd":"git clone --depth 1 -b cache/dev-send-c6033e https://x-access-token:$GH_TOKEN@github.com/$REPO.git /tmp/loom-get-$$ && mkdir -p $(dirname src/main.rs) && cp /tmp/loom-get-$$/main.rs src/main.rs && rm -rf /tmp/loom-get-$$ && sha256sum src/main.rs | cut -c1-12","cwd":".","timeout":900}
