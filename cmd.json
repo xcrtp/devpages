@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"f895213961a3","cmd":"tail -40 /tmp/finish8.log | cut -c1-180","cwd":".","timeout":900,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"86bc5d9b5395","cmd":"bash launch8.sh","cwd":".","timeout":900,"workspace":"main"}
