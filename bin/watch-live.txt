@@ -209,3 +209,4 @@ put out/5ff8899c972f.json 409 重试 1（自举或并发写入）
 回执 5ff8899c972f exit 0 
 put jobs.json 409 重试 1（自举或并发写入）
 put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put jobs.json 409 重试 1（自举或并发写入）
