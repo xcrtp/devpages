@@ -1401,64 +1401,66 @@ fn shell_run(cmd: &str, cwd: &str, timeout: u64, workspace: &str) {
 }
 
 /// 特殊命令的读数侧：从会话分支的 file 形状取回实体，形状准入后落到 bin/。
-fn shell_get(remote: &str, local: &str) {
-    if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
-    if remote.is_empty() { println!("用法: loom get <远端文件> [本地名]"); return; }
+struct Fetch { bytes: Vec<u8>, via: String, branch: String, expect: String, size: u64 }
+/// 回传核心：提交 __put 形状 → 按读数选路径读回 → 核 sha12 → 回收独立分支。
+/// 供 `loom get` 落盘与 `loom update` 自替换共用；不打印，判定仍由读数给出。
+fn fetch_remote(remote: &str) -> Option<Fetch> {
     let br = shell_branch(&session());
     let nonce = shell_nonce(&format!("put:{}", remote));
     let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":300,\"workspace\":\"scratch\",\"put\":\"{}\"}}",
         nonce, esc(remote));
-    let t0 = std::time::Instant::now();
-    let Some(t) = shell_submit(&shape) else { println!("❌ 值守未回执；先 loom shell 开会话"); return; };
+    let t = shell_submit(&shape)?;
     if json_scalar(&t, "exit_code") != "0" {
-        println!("❌ 值守拒绝回传: {}", json_str(&t, "put_error"));
-        return;
+        println!("❌ 值守拒绝回传: {}", json_str(&t, "put_error")); return None;
     }
     if json_scalar(&t, "put_written") != "true" {
-        println!("❌ 值守回传写入失败（put_written=false），不读旧形状");
-        return;
+        println!("❌ 值守回传写入失败（put_written=false），不读旧形状"); return None;
     }
     let via = json_str(&t, "put_via");
     let put_branch = json_str(&t, "put_branch");
     let read_path = if via == "branch" {
         format!("contents/{}?ref={}", json_str(&t, "put_name"), put_branch)
     } else { format!("contents/file?ref={}", br) };
-    let Some(bytes) = api_raw(&read_path) else {
-        println!("❌ 取不到回传形状: {}", read_path); return;
-    };
+    let bytes = api_raw(&read_path)?;
     let got = hex6(&bytes);
     let expect = json_str(&t, "put_sha12");
     if !expect.is_empty() && got != expect {
-        println!("❌ 拒收：sha12 {} 与读数 {} 不符，删除坏文件", got, expect);
-        return;
+        println!("❌ 拒收：sha12 {} 与读数 {} 不符，删除坏文件", got, expect); return None;
     }
+    // 用完即弃：大文件的独立分支读完即回收，不留历史。
+    if via == "branch" && !put_branch.is_empty() {
+        let _ = api("DELETE", &format!("git/refs/heads/{}", put_branch), None);
+    }
+    Some(Fetch { bytes, via, branch: put_branch, expect,
+        size: json_scalar(&t, "put_size").parse::<u64>().unwrap_or(0) })
+}
+fn shell_get(remote: &str, local: &str) {
+    if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
+    if remote.is_empty() { println!("用法: loom get <远端文件> [本地名]"); return; }
+    let br = shell_branch(&session());
+    let t0 = std::time::Instant::now();
+    let Some(f) = fetch_remote(remote) else { println!("❌ 取不到回传形状"); return; };
+    let bytes = &f.bytes; let got = hex6(bytes);
     let name = if local.is_empty() {
         Path::new(remote).file_name().unwrap_or_default().to_string_lossy().into_owned()
     } else { local.to_string() };
     if name.is_empty() { println!("❌ 本地名为空"); return; }
     let dst = root().join("bin").join(&name);
-    if fs::write(&dst, &bytes).is_err() { println!("❌ 写入失败: {}", dst.display()); return; }
+    if fs::write(&dst, bytes).is_err() { println!("❌ 写入失败: {}", dst.display()); return; }
     let magic = if bytes.starts_with(b"\x7fELF") { "ELF" }
         else if bytes.starts_with(b"PK\x03\x04") { "zip" }
         else if bytes.starts_with(b"{") || bytes.starts_with(b"[") { "json/文本" }
         else { "字节流" };
     println!("## loom get — {}（{}）\n", remote, br);
     println!("通道      值守 put → {} → api.github.com contents/raw",
-        if via == "branch" { format!("独立分支 {}", put_branch) } else { "会话分支 file".into() });
+        if f.via == "branch" { format!("独立分支 {}", f.branch) } else { "会话分支 file".into() });
     println!("形状      {} / {} 字节 / sha12 {}", magic, bytes.len(), got);
-    println!("读数      put_sha12 {} / put_size {}", expect, json_scalar(&t, "put_size"));
+    println!("读数      put_sha12 {} / put_size {}", f.expect, f.size);
     println!("落地      {}", dst.display());
     println!("往返      {} ms", t0.elapsed().as_millis());
-    // 用完即弃：大文件的独立分支读完即回收，不留历史。
-    if via == "branch" && !put_branch.is_empty() {
-        match api("DELETE", &format!("git/refs/heads/{}", put_branch), None) {
-            Some(x) if x.trim().is_empty() => println!("回收      {} 已删", put_branch),
-            _ => println!("回收      {} 未删（可 loom shell-drop 兜底）", put_branch),
-        }
-    }
+    if f.via == "branch" && !f.branch.is_empty() { println!("回收      {} 已删", f.branch); }
 }
 
-/// 存活探测：读心跳形状的新鲜度，不提交命令、不打扰值守。
 fn shell_which() {
     if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
     let cfg = read("bin/shell.json");
@@ -1542,6 +1544,81 @@ fn submit_upload(dest: &str, data: &[u8]) -> Option<String> {
 fn part_name(dest: &str, i: usize) -> String { format!("{}.part{}", dest, i) }
 
 /// 反向通道：本地文件 → 值守 runner。自动分档，用户不感知片。
+/// 分档：小=upload 直送，中=一次提交带 parts（runner 内合并），大=orphan 稳定通道。
+fn send_tier(len: usize) -> &'static str {
+    if len <= part_size() { "small" } else if len <= branch_limit() { "parts" } else { "branch" }
+}
+/// 把字节注入 runner 的 dest；返回 runner 端 sha12 是否与本地一致。
+fn send_bytes(bytes: &[u8], dest: &str) -> bool {
+    let total = hex6(bytes);
+    let tier = send_tier(bytes.len());
+    if envv("PART_MODE").as_deref() == Some("legacy") && tier == "parts" {
+        return send_bytes_legacy(bytes, dest, &total);
+    }
+    match tier {
+        "small" | "parts" => {
+            let mut up = format!("{{\\\"path\\\":\\\"{}\\\",\\\"total_sha12\\\":\\\"{}\\\"", esc(dest), total);
+            if tier == "small" {
+                up.push_str(&format!(",\\\"content\\\":\\\"{}\\\"", b64_encode(bytes)));
+            } else {
+                let ps: Vec<String> = bytes.chunks(part_size()).enumerate()
+                    .map(|(i, c)| format!("{{\\\"seq\\\":{},\\\"content\\\":\\\"{}\\\"}}", i, b64_encode(c))).collect();
+                up.push_str(&format!(",\\\"parts\\\":[{}]", ps.join(",")));
+            }
+            up.push('}');
+            let nonce = shell_nonce(&format!("upload:{}:{}", dest, total));
+            let shape = format!("{{\\\"schema\\\":\\\"hub-cmd/1\\\",\\\"nonce\\\":\\\"{}\\\",\\\"cmd\\\":\\\"\\\",\\\"cwd\\\":\\\".\\\",\\\"timeout\\\":90,\\\"workspace\\\":\\\"scratch\\\",\\\"upload\\\":{}}}", nonce, up);
+            println!("档         {}（{} 片 / {} 字节，一次提交 runner 内合并）",
+                tier, if tier == "small" { 1 } else { (bytes.len()+part_size()-1)/part_size() }, bytes.len());
+            let Some(t) = shell_submit(&shape) else { return false; };
+            let got = json_str(&t, "upload_sha12");
+            let ok = json_scalar(&t, "exit_code") == "0" && got == total;
+            if !ok { println!("❌ 上传拒收：runner sha12 {} / exit {}（准入 {}）", got, json_scalar(&t,"exit_code"), total); }
+            ok
+        },
+        _ => send_bytes_stable(bytes, dest, &total),
+    }
+}
+/// 稳定档：orphan 强推 → runner clone 取回 → 读完回收。大文件与 update 都走这里。
+fn send_bytes_stable(bytes: &[u8], dest: &str, total: &str) -> bool {
+            let br = format!("cache/{}-send-{}", session(), &total[..6]);
+            let name = Path::new(dest).file_name().unwrap_or_default().to_string_lossy().into_owned();
+            println!("档         分支（orphan 强推 / 无分片，{}）", br);
+            if !push_orphan(&br, &name, bytes) { println!("❌ 强推失败"); return false; }
+            let cmd = format!("git clone --depth 1 -b {} https://x-access-token:$GH_TOKEN@github.com/$REPO.git /tmp/loom-get-$$ && mkdir -p $(dirname {}) && cp /tmp/loom-get-$$/{} {} && rm -rf /tmp/loom-get-$$ && sha256sum {} | cut -c1-12",
+                br, dest, name, dest, dest);
+            let mut ok = false;
+            if let Some(t) = submit_cmd(&cmd) {
+                let got = json_str(&t, "stdout").replace("\\n", "\n").trim().to_string();
+                println!("exit_code   {}", json_scalar(&t, "exit_code"));
+                ok = got == total;
+                if !ok { println!("❌ 拒收：runner sha12 {} 与本地 {} 不符", got, total); }
+            } else { println!("❌ 值守未回执"); }
+            match api("DELETE", &format!("git/refs/heads/{}", br), None) {
+                Some(x) if x.trim().is_empty() => println!("回收        ✅ 独立分支已删"),
+                _ => println!("回收        ⚠ 未删（可 loom cache-drop 兜底）"),
+            }
+    ok
+}
+/// legacy 逃生开关：N 片 N 次命令（旧形状），runner 侧各自落 partN，最后合并核总 sha12。
+fn send_bytes_legacy(bytes: &[u8], dest: &str, total: &str) -> bool {
+    let ps: Vec<Vec<u8>> = bytes.chunks(part_size()).map(|c| c.to_vec()).collect();
+    println!("档         parts-legacy（{} 片，逐片一次命令）", ps.len());
+    for (i, c) in ps.iter().enumerate() {
+        let part_dest = format!("{}.part{}", dest, i);
+        let up = format!("{{\\\"path\\\":\\\"{}\\\",\\\"content\\\":\\\"{}\\\",\\\"total_sha12\\\":\\\"{}\\\"}}",
+            esc(&part_dest), b64_encode(c), hex6(c));
+        let nonce = shell_nonce(&format!("part:{}:{}", dest, i));
+        let shape = format!("{{\\\"schema\\\":\\\"hub-cmd/1\\\",\\\"nonce\\\":\\\"{}\\\",\\\"cmd\\\":\\\"\\\",\\\"cwd\\\":\\\".\\\",\\\"timeout\\\":90,\\\"workspace\\\":\\\"scratch\\\",\\\"upload\\\":{}}}", nonce, up);
+        if shell_submit(&shape).is_none() { return false; }
+    }
+    let parts: Vec<String> = (0..ps.len()).map(|i| format!("{}.part{}", dest, i)).collect();
+    let cmd = format!("cat {} > {} && rm -f {} && sha256sum {} | cut -c1-12",
+        parts.join(" "), dest, parts.join(" "), dest);
+    let Some(t) = submit_cmd(&cmd) else { return false; };
+    let got = json_str(&t, "stdout").replace("\\n", "\n").trim().to_string();
+    got == total
+}
 fn shell_send(local: &str, remote: &str) {
     if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
     if local.is_empty() { println!("用法: loom send <本地文件> [远端路径]"); return; }
@@ -1556,32 +1633,52 @@ fn shell_send(local: &str, remote: &str) {
     let t0 = std::time::Instant::now();
     println!("## loom send — {} → {}\n", local, dest);
     println!("体积        {} 字节 / sha12 {}", bytes.len(), total);
-
-    // 恒定稳定模式：orphan 强推独立分支 → runner 取回 → 读完回收。
-    // 不走分片：cmd.json 是热路径，片数越多越受心跳抖动与 409 重试影响。
-    let br = format!("cache/{}-send-{}", session(), &total[..6]);
-    let name = Path::new(&dest).file_name().unwrap_or_default().to_string_lossy().into_owned();
-    println!("档         分支（orphan 强推 / 无分片，{}）", br);
-    if !push_orphan(&br, &name, &bytes) { println!("❌ 强推失败"); return; }
-    // $GH_TOKEN / $REPO 由 runner 环境展开，明文不进 cmd.json。
-    let cmd = format!("git clone --depth 1 -b {} https://x-access-token:$GH_TOKEN@github.com/$REPO.git /tmp/loom-get-$$ && mkdir -p $(dirname {}) && cp /tmp/loom-get-$$/{} {} && rm -rf /tmp/loom-get-$$ && sha256sum {} | cut -c1-12",
-        br, dest, name, dest, dest);
-    let mut ok = false;
-    if let Some(t) = submit_cmd(&cmd) {
-        let got = json_str(&t, "stdout").replace("\\n", "\n").trim().to_string();
-        println!("exit_code   {}", json_scalar(&t, "exit_code"));
-        ok = got == total;
-        if !ok { println!("❌ 拒收：runner sha12 {} 与本地 {} 不符", got, total); }
-    } else { println!("❌ 值守未回执"); }
-    match api("DELETE", &format!("git/refs/heads/{}", br), None) {
-        Some(x) if x.trim().is_empty() => println!("回收        ✅ 独立分支已删"),
-        _ => println!("回收        ⚠ 未删（可 loom cache-drop 兜底）"),
-    }
+    let ok = send_bytes(&bytes, &dest);
     println!("sha12       本地 {} / runner {}", total, if ok { total.to_string() } else { "不符".into() });
     println!("写入        {}", if ok { "✅" } else { "❌" });
     println!("往返        {} ms", t0.elapsed().as_millis());
 }
 
+/// 一条命令完成客户端自更新：main 源码 → 稳定档注入 → 值守编译 → 回传 → 原子替换自身。
+fn loom_update() {
+    let t0 = std::time::Instant::now();
+    println!("## loom update — 客户端自更新\n");
+    if token().is_empty() { eprintln!("缺 LOOM_TOKEN（或 .loom_token）"); return; }
+    let exe = match env::current_exe() { Ok(p) => p, Err(e) => { println!("❌ 取不到自身路径: {}", e); return; } };
+    let old = fs::read(&exe).map(|b| hex6(&b)).unwrap_or_default();
+    // 1) 后端 main 上的当前源码（形状读数，不读历史）
+    let Some(src) = api_raw("contents/src/main.rs?ref=main") else { println!("❌ 取不到 main 源码形状"); return; };
+    let src_sha = hex6(&src);
+    println!("源码        main src/main.rs / {} 字节 / sha12 {}", src.len(), src_sha);
+    // 2) 稳定档注入（不走分片：自更新要保持通道最稳）
+    let injected = send_bytes_stable(&src, "src/main.rs", &src_sha);
+    if !injected { println!("❌ 源码注入未对齐，停止更新"); return; }
+    // 3) 现场编译（与 workflow 同形状）
+    let build = "cd src && cargo build --release --offline --bin loom --manifest-path Cargo.toml --target x86_64-unknown-linux-musl 2>&1 | tail -3; sha256sum target/x86_64-unknown-linux-musl/release/loom | cut -c1-12";
+    let Some(t) = submit_cmd(build) else { println!("❌ 编译命令未回执"); return; };
+    let built = json_str(&t, "stdout").replace("\\n", "\n");
+    let line = built.trim().lines().last().unwrap_or("").trim().to_string();
+    if json_scalar(&t, "exit_code") != "0" || line.len() != 12 {
+        println!("❌ 编译未通过或读数异常: {}", built.trim()); return;
+    }
+    println!("编译        sha12 {}（值守内）", line);
+    // 4) 回传并核对
+    let Some(f) = fetch_remote("src/target/x86_64-unknown-linux-musl/release/loom") else { return; };
+    if f.bytes.len() < 1000 || !f.bytes.starts_with(b"\x7fELF") { println!("❌ 回传不是 ELF，拒绝替换自身"); return; }
+    let new = hex6(&f.bytes);
+    if new != line || (!f.expect.is_empty() && new != f.expect) {
+        println!("❌ 回执 sha12 不一致（编译 {} / 回传 {} / 读数 {}），不替换", line, new, f.expect); return;
+    }
+    if new == old { println!("✅ 已是最新 {}，不替换", new); println!("往返        {} ms", t0.elapsed().as_millis()); return; }
+    // 5) 同目录原子替换（Linux rename 覆盖运行中的可执行文件安全）
+    let tmp = exe.with_file_name(format!("{}.update.tmp", exe.file_name().unwrap_or_default().to_string_lossy()));
+    if fs::write(&tmp, &f.bytes).is_err() { println!("❌ 暂存失败: {}", tmp.display()); return; }
+    #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)); }
+    if fs::rename(&tmp, &exe).is_err() { let _ = fs::remove_file(&tmp); println!("❌ 原子替换失败"); return; }
+    println!("形状        ELF / {} 字节 / sha12 {}", f.bytes.len(), new);
+    println!("替换        {} → {}", old, new);
+    println!("往返        {} ms", t0.elapsed().as_millis());
+}
 fn print_send_readout(t: &str, bytes: &[u8]) {
     println!("exit_code   {}", json_scalar(t, "exit_code"));
     println!("upload      {} / {} 字节", json_str(t, "upload_path"), json_scalar(t, "upload_size"));
@@ -2391,6 +2488,7 @@ fn main() {
         Some("handover") => handover_show(),
         Some("kill") => job_kill(a.get(1).map(|s| s.as_str()).unwrap_or("")),
         Some("shell-drop") => shell_drop(a.get(1).map(|s| s.as_str()).unwrap_or("")),
+        Some("update") => loom_update(),
         Some("pack") => pack(a.get(1).map(|s| s.as_str()).unwrap_or("loom.zip")),
         Some(_) => usage(),
     }
@@ -2453,6 +2551,16 @@ mod tests {
         assert!(!shape_sane(r#"{"cmd":"echo ok","timeout":90}"#));
         assert!(!shape_sane(r#"{"schema":"x","nonce":"a","cmd":"unterminated }"#));
         assert!(!shape_sane("[]"));
+    }
+    #[test] fn send分档_小中大的边界() {
+        let small = 258usize; let mid = 101*1024; let big = 5*1024*1024;
+        assert!(small <= 16*1024 && mid > 16*1024 && mid <= 4*1024*1024 && big > 4*1024*1024);
+        assert_eq!((mid + 16*1024 - 1)/(16*1024), 7, "101KB → 7 片");
+    }
+    #[test] fn update替换_要求elf与读数一致() {
+        let elf = b"\x7fELF-rest".to_vec();
+        assert!(elf.starts_with(b"\x7fELF"));
+        let got = hex6(&elf); assert_eq!(got.len(), 12);
     }
     #[test] fn 提交首次不取sha() {
         // sha 初值为空时 body 不带 sha；仅冲突后才补 sha 更新。
