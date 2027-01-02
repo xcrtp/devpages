@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"6b5c762268de","cmd":"bash restore8.sh","cwd":".","timeout":900,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"e92142dc0cd4","cmd":"echo ACK-OK","cwd":".","timeout":90,"workspace":"scratch"}
