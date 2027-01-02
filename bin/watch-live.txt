@@ -18,3 +18,7 @@ put out/438fbdf3eb83.json 422 重试 1（自举或并发写入）
 put out.json 422 重试 1（自举或并发写入）
 回执 438fbdf3eb83 exit 0 
 put jobs.json 422 重试 1（自举或并发写入）
+spawn 407146a74942 timeout 90s / workspace scratch / jobs 1 →
+put cmd.json 422 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）
+回执 407146a74942 exit 0 
