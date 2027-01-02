@@ -120,3 +120,4 @@ put jobs.json 409 重试 1（自举或并发写入）
 put heartbeat.json 409 重试 1（自举或并发写入）
 put jobs.json 409 重试 1（自举或并发写入）
 put jobs.json 409 重试 1（自举或并发写入）
+值守结束（正常退出 / 让位 / 空闲超时）；工作缓存 post-save 将触发
