@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"6c9826ee961c","cmd":"bash setup8.sh","cwd":".","timeout":900,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"5fdd3be0e752","cmd":"date -u; tail -30 /tmp/finish8.log | cut -c1-175; echo ===PROC; ps -eo pid,etime,args | grep -E "finish8|tauri|cargo|gradle" | grep -v grep | head -10 | cut -c1-140","cwd":".","timeout":900,"workspace":"main"}
