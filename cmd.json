@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"b47cdb673fe0","cmd":"bash diag8.sh","cwd":".","timeout":900,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"3bc299acdb1e","cmd":"","cwd":".","timeout":300,"workspace":"scratch","put":"src/target/x86_64-unknown-linux-musl/release/loom"}
