@@ -175,3 +175,4 @@ spawn c219b65f797a timeout 900s / workspace main / jobs 1 →
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
 回执 c219b65f797a exit 0 
 put jobs.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
