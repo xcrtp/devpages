@@ -1,0 +1,1 @@
+{"schema":"hub-cmd/1","nonce":"953d11c25b58","cmd":"ls -l zela-git.tar.gz zela-apps.zip restore2.sh 2>/dev/null; echo ---zela; ls -d /tmp/zela 2>/dev/null || echo no-zela","cwd":".","timeout":900,"workspace":"main"}
