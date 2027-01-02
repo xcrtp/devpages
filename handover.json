@@ -1,1 +1,1 @@
-{"schema":"hub-handover/1","from_epoch":5,"from_run":"53280789010","to_epoch":5,"to_run":"53288120776","at":"2027-01-02T11:02:45Z","jobs":[],"workspaces":["main","rust-build","zela-web"],"cache_key":"39973004ccc2"}
+{"schema":"hub-handover/1","from_epoch":6,"from_run":"53288120776","to_epoch":6,"to_run":"53291907354","at":"2027-01-02T11:37:33Z","jobs":[{"nonce":"438fbdf3eb83","cmd":"","elapsed_ms":283,"remaining_ms":299716,"run_id":"53288120776"}],"workspaces":["main","rust-build","zela-web"],"cache_key":"39973004ccc2"}
