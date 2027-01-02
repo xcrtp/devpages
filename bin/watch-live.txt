@@ -129,3 +129,11 @@ spawn e13989f502ce timeout 900s / workspace main / jobs 1 →
 put jobs.json 409 重试 1（自举或并发写入）
 spawn ae21831680ca timeout 90s / workspace scratch / jobs 1 →
 回执 ae21831680ca exit 0 
+spawn b1a32bcb1c7c timeout 90s / workspace scratch / jobs 1 →
+回执 b1a32bcb1c7c exit 0 
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 92a09d8a92ba timeout 90s / workspace scratch / jobs 1 →
+回执 92a09d8a92ba exit 0 
+spawn 7175a1ba6b67 timeout 900s / workspace main / jobs 1 →
+回执 7175a1ba6b67 exit 0 
