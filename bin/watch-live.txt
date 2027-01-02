@@ -84,3 +84,4 @@ put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 �
 put out.json 409 重试 1（自举或并发写入）
 回执 74e73173dca0 exit 0 
 put jobs.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
