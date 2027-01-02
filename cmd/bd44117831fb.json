@@ -1,0 +1,1 @@
+{"schema":"hub-cmd/1","nonce":"bd44117831fb","cmd":"grep -o "grid-template-columns:minmax([^)]*)" /tmp/zela/apps/studio/dist/assets/*.css | head -5; echo ===; grep -o "overflow-x:hidden" /tmp/zela/apps/studio/dist/assets/*.css | head -3; echo ===; grep -o "\.inspect \.kv>div" /tmp/zela/apps/studio/dist/assets/*.css | head -3","cwd":".","timeout":900,"workspace":"main"}
