@@ -103,8 +103,14 @@ echo "[8] lease 原子替换 + handover 不打断旧 Runner 命令"
 ( $LOOM rrun 'sleep 22; echo HANDOVER-OK' > /tmp/it10out 2>&1 ) &
 sleep 6
 $LOOM shell dev > /tmp/it10s 2>&1
-sleep 12
-shape handover.json "$BR" > /tmp/it10h
+# 新 run 现场编译 + lease CAS 需要时间：轮询等本次交接形状出现，而非固定 sleep。
+for k in $(seq 1 20); do
+  shape handover.json "$BR" > /tmp/it10h
+  python3 -c "
+import json;d=json.load(open('/tmp/it10h'))
+assert len(d.get('jobs',[]))>=1 and d.get('to_run'), d" 2>/dev/null && break
+  sleep 2
+done
 python3 - <<'PY' && ok "handover 列出旧 Runner 在跑命令" || bad "handover 形状缺失"
 import json
 d=json.load(open('/tmp/it10h'))
