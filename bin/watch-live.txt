@@ -95,3 +95,8 @@ put cmd.json 409 重试 1（自举或并发写入）
 spawn d91acee2ed42 timeout 900s / workspace main / jobs 1 →
 put out/d91acee2ed42.json 409 重试 1（自举或并发写入）
 回执 d91acee2ed42 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+put jobs.json 409 重试 1（自举或并发写入）
+put ack/b72d5c2db529.json 409 重试 1（自举或并发写入）
+spawn b72d5c2db529 timeout 900s / workspace main / jobs 1 →
+回执 b72d5c2db529 exit 0 
