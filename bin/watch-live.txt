@@ -123,3 +123,8 @@ spawn da1009296a39 timeout 900s / workspace main / jobs 1 →
 回执 da1009296a39 exit 1 
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
 spawn f9a23bacb4e2 timeout 90s / workspace scratch / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 f9a23bacb4e2 exit 0 
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 136fa6288b8a timeout 900s / workspace main / jobs 1 →
+回执 136fa6288b8a exit 0 
