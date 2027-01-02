@@ -1,1 +1,0 @@
-{"schema":"hub-cmd/1","nonce":"3e4548337a32","cmd":"echo ===proc; ps -eo pid,etime,args | tail -25 | cut -c1-190; echo ===out; find /tmp/zela/apps/studio/src-tauri/gen/android -name "*.apk" -printf "%s %p\n" 2>/dev/null | head -5; echo ===logtime; stat -c "%y %s" /tmp/finish3.log","cwd":".","timeout":900,"workspace":"scratch"}
