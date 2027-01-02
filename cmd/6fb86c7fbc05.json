@@ -1,1 +1,0 @@
-{"schema":"hub-cmd/1","nonce":"6fb86c7fbc05","cmd":"export PATH="$HOME/.bun/bin:$PATH"; nohup bash /home/runner/work/devpages/devpages/finish8.sh > /tmp/finish8.log 2>&1 & echo pid=$!; sleep 2; head -5 /tmp/finish8.log","cwd":".","timeout":900,"workspace":"main"}
