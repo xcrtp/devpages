@@ -1,0 +1,1 @@
+{"schema":"hub-cmd/1","nonce":"a93e9ae49872","cmd":"cd /tmp/zela; echo ===du; du -sh .git; echo ===ignore; cat apps/studio/.gitignore; echo ===tracked-large; git ls-files -z | xargs -0 -n1 2>/dev/null | grep -E \"\\.apk$|/dist/|/public/|/gen/|/target/\" | head -20; echo ===count; git ls-files | wc -l","cwd":".","timeout":900,"workspace":"main"}
