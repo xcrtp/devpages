@@ -103,3 +103,4 @@ spawn b72d5c2db529 timeout 900s / workspace main / jobs 1 →
 put jobs.json 409 重试 1（自举或并发写入）
 put heartbeat.json 409 重试 1（自举或并发写入）
 put jobs.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）
