@@ -166,3 +166,4 @@ put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 
 put ack/952ed82ab7e5.json 409 重试 1（自举或并发写入）
 spawn 952ed82ab7e5 timeout 900s / workspace main / jobs 1 →
 回执 952ed82ab7e5 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
