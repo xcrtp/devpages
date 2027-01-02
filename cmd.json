@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"136fa6288b8a","cmd":"bash split8.sh","cwd":".","timeout":900,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"86d37e84f2b5","cmd":"","cwd":".","timeout":300,"workspace":"scratch","put":"zela-git.tar.gz.part-00"}
