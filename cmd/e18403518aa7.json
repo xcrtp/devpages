@@ -1,1 +1,0 @@
-{"schema":"hub-cmd/1","nonce":"e18403518aa7","cmd":"git clone --depth 1 -b cache/dev-send-e4a5ba https://x-access-token:$GH_TOKEN@github.com/$REPO.git /tmp/loom-get-$$ && mkdir -p $(dirname site8.tar.gz) && cp /tmp/loom-get-$$/site8.tar.gz site8.tar.gz && rm -rf /tmp/loom-get-$$ && sha256sum site8.tar.gz | cut -c1-12","cwd":".","timeout":900}
