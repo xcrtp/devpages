@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"20178493342c","cmd":"bash check10.sh","cwd":".","timeout":900,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"3546578ea285","cmd":"","cwd":".","timeout":300,"workspace":"scratch","put":"zela-git.tar.gz.part-00"}
