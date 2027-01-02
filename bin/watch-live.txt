@@ -70,3 +70,12 @@ spawn b4fb0f13b504 timeout 90s / workspace scratch / jobs 1 →
 put heartbeat.json 409 重试 1（自举或并发写入）
 spawn 106f74fe7556 timeout 90s / workspace scratch / jobs 1 →
 回执 106f74fe7556 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn f26e59fddcbc timeout 90s / workspace scratch / jobs 1 →
+put out/f26e59fddcbc.json 409 重试 1（自举或并发写入）
+回执 f26e59fddcbc exit 0 
+spawn 27d4d9090d80 timeout 90s / workspace scratch / jobs 1 →
+回执 27d4d9090d80 exit 0 
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 68364e2f2767 timeout 90s / workspace scratch / jobs 1 →
+回执 68364e2f2767 exit 0 
