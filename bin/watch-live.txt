@@ -33,3 +33,14 @@ spawn 953d11c25b58 timeout 900s / workspace main / jobs 1 →
 put cmd.json 409 重试 1（自举或并发写入）
 回执 953d11c25b58 exit 0 
 put jobs.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+spawn eccf1caa5aa9 timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）
+回执 eccf1caa5aa9 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 67e4e1515d08 timeout 900s / workspace main / jobs 1 →
+回执 67e4e1515d08 exit 0 
+spawn c73d5aa1cec4 timeout 90s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put out/c73d5aa1cec4.json 409 重试 1（自举或并发写入）
+回执 c73d5aa1cec4 exit 0 
