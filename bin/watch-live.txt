@@ -88,3 +88,10 @@ put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 
 spawn 36ca17225320 timeout 900s / workspace main / jobs 1 →
 put out/36ca17225320.json 409 重试 1（自举或并发写入）
 回执 36ca17225320 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+put ack/a8618d1c1118.json 409 重试 1（自举或并发写入）
+spawn a8618d1c1118 timeout 900s / workspace scratch / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）
+回执 a8618d1c1118 exit 1 
+spawn af17c594344e timeout 90s / workspace scratch / jobs 1 →
+回执 af17c594344e exit 0 
