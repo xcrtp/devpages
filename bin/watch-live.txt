@@ -6,30 +6,26 @@ bootstrap GET jobs.json → 200（contents/jobs.json?ref=shell/dev）
 bootstrap GET out.json → 200（contents/out.json?ref=shell/dev）
 阶段: lease_take
 put lease.json 422 重试 1（自举或并发写入）
-lease 取得 epoch 8 run 53318115460
+lease 取得 epoch 9 run 53318153291
+承接方清理旧 inbox 残留 1 份（不重放）
 阶段: gate_init
 阶段: heartbeat
-值守启动: shell/dev poll 300ms idle 1200s 默认超时 90s 并行 / epoch 8
+值守启动: shell/dev poll 300ms idle 1200s 默认超时 90s 并行 / epoch 9
 put heartbeat.json 422 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 2（自举或并发写入）
+put heartbeat.json 失败 409 {"message":"is at 569f1b8782fbcc3f2ce664bdb291931ca99fe592 but expected bd96d02b505a803303d41ec1b991e9dbeafb32eb","documentation_url":"https://docs.github.com/r
 put ack/cdacf29246ba.json 422 重试 1（自举或并发写入）
 spawn cdacf29246ba timeout 300s / workspace scratch / jobs 1 →
-put handover.json 422 重试 1（自举或并发写入）
-交接形状（承接方写）: from 53303516178 → to 53318115460 / 门闩 ["main", "rust-build", "zela-web"]
+put ack/69c1daed300d.json 422 重试 1（自举或并发写入）
+spawn 69c1daed300d timeout 90s / workspace scratch / jobs 2 →
+put cmd.json 422 重试 1（自举或并发写入）
+put cmd.json 409 重试 2（自举或并发写入）
+延迟交接门闩: ["main", "rust-build", "zela-web"] 等旧 run 53318115460
 put out/cdacf29246ba.json 422 重试 1（自举或并发写入）
 put out.json 422 重试 1（自举或并发写入）
+put out.json 409 重试 2（自举或并发写入）
 回执 cdacf29246ba exit 0 
-put jobs.json 422 重试 1（自举或并发写入）
-put heartbeat.json 409 重试 1（自举或并发写入）
-put jobs.json 409 重试 1（自举或并发写入）
-put ack/69c1daed300d.json 409 重试 1（自举或并发写入）
-spawn 69c1daed300d timeout 90s / workspace scratch / jobs 1 →
-put cmd.json 422 重试 1（自举或并发写入）
-put out.json 409 重试 1（自举或并发写入）
+put out/69c1daed300d.json 422 重试 1（自举或并发写入）
+put out/69c1daed300d.json 409 重试 2（自举或并发写入）
 回执 69c1daed300d exit 1 
-交接形状（承接方写）: from 53318115460 → to 53318153291 / 门闩 ["main", "rust-build", "zela-web"]
-put lease.json 409 重试 1（自举或并发写入）
-handover 写出：仍在旧 Runner 执行的命令（交给 epoch 9）
-lease 已转给新 run，停止接新命令，收尾后正常退出
-put handover.json 409 重试 1（自举或并发写入）
-交接形状（承接方写）: from 53303516178 → to 53318115460 / 门闩 ["main", "rust-build", "zela-web"]
-put jobs.json 409 重试 1（自举或并发写入）
+put jobs.json 422 重试 1（自举或并发写入）
