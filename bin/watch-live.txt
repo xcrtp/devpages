@@ -49,3 +49,6 @@ spawn de2516936876 timeout 900s / workspace main / jobs 1 →
 put out/de2516936876.json 409 重试 1（自举或并发写入）
 回执 de2516936876 exit 0 
 put jobs.json 409 重试 1（自举或并发写入）
+spawn 54d4bf9f7f03 timeout 300s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）
+回执 54d4bf9f7f03 exit 0 
