@@ -62,3 +62,6 @@ spawn e4b8279101c4 timeout 900s / workspace main / jobs 1 →
 put jobs.json 409 重试 1（自举或并发写入）
 回执 e4b8279101c4 exit 0 
 spawn 938272ed3489 timeout 300s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+put out.json 409 重试 1（自举或并发写入）
+回执 938272ed3489 exit 0 
