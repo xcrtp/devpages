@@ -1,1 +1,1 @@
-{"schema":"hub-heartbeat/1","session":"dev","at":"2027-01-02T12:21:59Z","nonce":"5f84d4df3b25","branch":"shell/dev","reason":"busy","busy_nonce":"5f84d4df3b25","jobs":1,"waiting":0,"pending":0,"blocked_workspaces":"","epoch":3,"run_id":"53295471263"}
+{"schema":"hub-heartbeat/1","session":"dev","at":"2027-01-02T12:22:12Z","nonce":"759201cafa82,86bc5d9b5395","branch":"shell/dev","reason":"busy","busy_nonce":"759201cafa82,86bc5d9b5395","jobs":2,"waiting":0,"pending":0,"blocked_workspaces":"main,rust-build,zela-web","epoch":4,"run_id":"53296657785"}
