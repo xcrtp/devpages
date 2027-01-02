@@ -128,3 +128,6 @@ put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 �
 spawn fcc8b1d2041a timeout 300s / workspace scratch / jobs 1 →
 put out.json 409 重试 1（自举或并发写入）
 回执 fcc8b1d2041a exit 0 
+spawn cb70a79e61a8 timeout 300s / workspace scratch / jobs 1 →
+put out/cb70a79e61a8.json 409 重试 1（自举或并发写入）
+回执 cb70a79e61a8 exit 0 
