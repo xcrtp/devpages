@@ -102,3 +102,5 @@ spawn af8d7d9d0dba timeout 900s / workspace scratch / jobs 1 →
 回执 af8d7d9d0dba exit 1 
 put heartbeat.json 409 重试 1（自举或并发写入）
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn cc7db73affda timeout 900s / workspace scratch / jobs 1 →
+回执 cc7db73affda exit 0 
