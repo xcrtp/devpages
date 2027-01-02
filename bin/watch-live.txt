@@ -142,3 +142,6 @@ spawn 6fbf3b72a425 timeout 900s / workspace main / jobs 1 →
 回执 6fbf3b72a425 exit 0 
 put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
 put jobs.json 409 重试 1（自举或并发写入）
+spawn 9d6354648f90 timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
