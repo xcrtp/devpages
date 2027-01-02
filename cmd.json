@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"5ede0b5c2245","cmd":"date -u; ls -l --time-style=+%H:%M:%S /tmp/finish8.log; ps -eo pid,etime,args | grep -E "finish8.sh|tauri android|cargo|bun" | grep -v grep | head -15; echo ===tail; tail -12 /tmp/finish8.log | cut -c1-170","cwd":".","timeout":900,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"a3d7e95757ae","cmd":"sleep 15; echo BUSY-OK","cwd":".","timeout":90,"workspace":"main"}
