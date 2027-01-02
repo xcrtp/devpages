@@ -1,1 +1,1 @@
-{"schema":"hub-jobs/1","epoch":7,"run_id":"53303516178","count":0,"default_timeout":90,"at":"2027-01-02T14:17:37Z","jobs":[],"waiting":[],"pending":[],"blocked_workspaces":"","blocked_reason":"","waiting_run":""}
+{"schema":"hub-jobs/1","epoch":7,"run_id":"53303516178","count":1,"default_timeout":90,"at":"2027-01-02T14:17:43Z","jobs":[{"nonce":"48c01e191e27","cmd":"bash setup10.sh","elapsed_ms":2739,"timeout":900,"remaining_ms":897260,"pid":0}],"waiting":[],"pending":[],"blocked_workspaces":"","blocked_reason":"","waiting_run":""}
