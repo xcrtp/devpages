@@ -243,3 +243,4 @@ spawn 335be8251537 timeout 90s / workspace scratch / jobs 1 →
 spawn 7741f8d1c65b timeout 900s / workspace main / jobs 1 →
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
 回执 7741f8d1c65b exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
