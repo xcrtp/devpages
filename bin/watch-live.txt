@@ -47,3 +47,7 @@ spawn 7eed4c418590 timeout 90s / workspace scratch / jobs 1 →
 回执 7eed4c418590 exit 0 
 spawn 43440b7d5ba0 timeout 900s / workspace main / jobs 1 →
 回执 43440b7d5ba0 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 890e05960109 timeout 900s / workspace main / jobs 1 →
+回执 890e05960109 exit 0 
+spawn cb9625233c14 timeout 900s / workspace main / jobs 1 →
