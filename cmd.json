@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"658fb9acbe2d","cmd":"echo ===tail; tail -22 /tmp/finish5.log | cut -c1-170; echo ===keys; grep -aE "APK_BUILD_RC|FALLBACK|PLUGIN_CAPTURE|NO_UNSIGNED|FINISH5_DONE|ABORT" /tmp/finish5.log | tail -12","cwd":".","timeout":900,"workspace":"scratch"}
+{"schema":"hub-cmd/1","nonce":"8094cf48ca67","cmd":"echo ===tail; tail -24 /tmp/finish5.log | cut -c1-170; echo ===done; tail -2 /tmp/finish5.log","cwd":".","timeout":900,"workspace":"scratch"}
