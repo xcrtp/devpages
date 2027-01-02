@@ -124,3 +124,16 @@ spawn 2c518762c704 timeout 90s / workspace main / jobs 1 →
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
 put ack/f9b3980fbfba.json 409 重试 1（自举或并发写入）
 spawn f9b3980fbfba timeout 900s / workspace main / jobs 2 →
+put out/f9b3980fbfba.json 409 重试 1（自举或并发写入）
+回执 f9b3980fbfba exit 0 
+put out/ef7f30f43406.json 409 重试 1（自举或并发写入）
+回执 ef7f30f43406 exit 0 
+回执 2c518762c704 exit 137 
+put ack/broken.json 422 重试 1（自举或并发写入）
+spawn broken timeout 90s / workspace main / jobs 1 →
+spawn b98e0ca98899 timeout 900s / workspace scratch / jobs 2 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put out/broken.json 422 重试 1（自举或并发写入）
+回执 broken exit 0 
+回执 b98e0ca98899 exit 2 
