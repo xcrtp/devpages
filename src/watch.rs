@@ -598,7 +598,7 @@ fn readout(n: &str, rd: &str) {
 
 /// 唯一的命令受理入口：cmd.json 轮询与 cmd/<nonce>.json inbox 都走这里，靠 seen 去重。
 fn handle_shape(st: &Shared, tx: &mpsc::Sender<(String, String)>, shape: &str, n: &str) {
-    let seen = { let mut s = st.lock().unwrap(); let yes = s.seen.contains(n);
+    let seen = { let mut s = st.lock().unwrap(); let yes = s.seen.iter().any(|x| x == n);
         if !yes { s.seen.push(n.into()); } yes };
     if seen { return; }
     if json_scalar(shape, "quit") == "true" {
