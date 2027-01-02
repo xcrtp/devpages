@@ -154,3 +154,11 @@ put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 �
 回执 a3d7e95757ae exit 0 
 put out/759201cafa82.json 409 重试 1（自举或并发写入）
 回执 759201cafa82 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 5f84d4df3b25 timeout 90s / workspace main / jobs 1 →
+put ack/86bc5d9b5395.json 409 重试 1（自举或并发写入）
+spawn 86bc5d9b5395 timeout 900s / workspace main / jobs 2 →
+put out/86bc5d9b5395.json 409 重试 1（自举或并发写入）
+回执 86bc5d9b5395 exit 0 
+回执 5f84d4df3b25 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
