@@ -1,0 +1,1 @@
+{"schema":"hub-cmd/1","nonce":"7e468a46d68b","cmd":"echo ===tail; tail -20 /tmp/finish3.log | cut -c1-170; echo ===apk; ls -lh /tmp/zela-studio.apk 2>/dev/null; echo ===url; tail -3 /tmp/zela_dl_cf.log 2>/dev/null","cwd":".","timeout":900,"workspace":"scratch"}
