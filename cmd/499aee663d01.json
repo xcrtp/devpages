@@ -1,0 +1,1 @@
+{"schema":"hub-cmd/1","nonce":"499aee663d01","cmd":"timeout 25 curl -s -o /dev/null -w \"page=%{http_code}\\n\" https://ted-mediterranean-ron-climb.trycloudflare.com/download.html; ps -eo pid,args | grep -E \"http.server 8934|cloudflared tunnel\" | grep -v grep | head -4","cwd":".","timeout":90,"workspace":"main"}
