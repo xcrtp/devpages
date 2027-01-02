@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"731829536b14","cmd":"git clone --depth 1 -b cache/dev-send-e50a9d https://x-access-token:$GH_TOKEN@github.com/$REPO.git /tmp/loom-get-$$ && mkdir -p $(dirname restore2.sh) && cp /tmp/loom-get-$$/restore2.sh restore2.sh && rm -rf /tmp/loom-get-$$ && sha256sum restore2.sh | cut -c1-12","cwd":".","timeout":900}
+{"schema":"hub-cmd/1","nonce":"953d11c25b58","cmd":"ls -l zela-git.tar.gz zela-apps.zip restore2.sh 2>/dev/null; echo ---zela; ls -d /tmp/zela 2>/dev/null || echo no-zela","cwd":".","timeout":900,"workspace":"main"}
