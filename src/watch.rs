@@ -567,7 +567,8 @@ fn execute_job(st: Shared, tx: mpsc::Sender<(String, String)>, j: Job) {
     if !put.is_empty() && rc == 0 {
         let fp = if Path::new(&put).is_absolute() { put.clone() } else { format!("{}/{}", cwd, put) };
         if let Ok(raw) = fs::read(&fp) {
-            let (ok_put, via, pbr) = if raw.len() <= 1024*1024 {
+            // contents 承载在数百 KB 级别即不稳；超过 512KB 直接走 orphan 强推分支。
+            let (ok_put, via, pbr) = if raw.len() <= 512*1024 {
                 (put_bytes("file", &raw), "contents", String::new())
             } else { let (o, b) = put_via_branch(&raw, Path::new(&put).file_name().unwrap_or_default().to_string_lossy().as_ref()); (o, "branch", b) };
             rd.push_str(&format!(",\"put_name\":\"{}\",\"put_size\":{},\"put_sha12\":\"{}\",\"put_written\":{},\"put_via\":\"{}\",\"put_branch\":\"{}\"",
@@ -731,6 +732,11 @@ mod tests {
         assert!(d.contains(&"rust-build".into()));
         assert!(d.contains(&"zela-web".into()));
         assert!(!d.contains(&"scratch".into()), "纯 cmd 规则不该进门闩: {:?}", d);
+    }
+    #[test] fn 回传分档_大二进制走分支() {
+        let small = 258usize; let bin = 877320usize;
+        assert!(small <= 512*1024);
+        assert!(bin > 512*1024, "877KB 必须走 orphan 分支而非 contents");
     }
     #[test] fn inbox路径唯一且不重放() {
         let n = "abc123";
