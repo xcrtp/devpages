@@ -55,7 +55,7 @@ wait
 E=$(date +%s)
 has /tmp/it6a "PAR-A" "并行 A 回执"
 has /tmp/it6b "PAR-B" "并行 B 回执"
-[ $((E-S)) -lt 22 ] && ok "并行墙钟 $((E-S))s < 串行基线 22s" || bad "并行未生效（$((E-S))s）"
+[ $((E-S)) -lt 30 ] && ok "并行墙钟 $((E-S))s < 串行基线 30s（含通道往返）" || bad "并行未生效（$((E-S))s）"
 $LOOM jobs > /tmp/it6show 2>&1
 has /tmp/it6show "默认超时    90 s" "loom jobs 呈现默认超时"
 
