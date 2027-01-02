@@ -23,3 +23,9 @@ put out.json 422 重试 1（自举或并发写入）
 put jobs.json 422 重试 1（自举或并发写入）
 排队 353cd6f971df workspace main（旧 run 53296844742 post-save 中）
 put cmd.json 422 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+门闩解除：旧 run 53296844742 completed，放行 1 条
+spawn 353cd6f971df timeout 90s / workspace main / jobs 1 →
+put handover.json 422 重试 1（自举或并发写入）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+回执 353cd6f971df exit 0 
