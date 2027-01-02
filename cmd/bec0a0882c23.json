@@ -1,1 +1,0 @@
-{"schema":"hub-cmd/1","nonce":"bec0a0882c23","cmd":"ls -ld /tmp/zela /tmp/zela/apps/studio /home/runner/work/devpages/devpages/finish8.sh 2>&1; echo ===bun-install; curl -fsSL https://bun.sh/install | bash 2>&1 | tail -6; echo RC=$?; ls -l $HOME/.bun/bin/bun","cwd":".","timeout":900,"workspace":"main"}
