@@ -19,3 +19,5 @@ put out/4e4d94965b94.json 422 重试 1（自举或并发写入）
 put out.json 422 重试 1（自举或并发写入）
 回执 4e4d94965b94 exit 0 
 put jobs.json 422 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）
