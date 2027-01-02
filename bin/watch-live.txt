@@ -6,39 +6,25 @@ bootstrap GET jobs.json → 200（contents/jobs.json?ref=shell/dev）
 bootstrap GET out.json → 200（contents/out.json?ref=shell/dev）
 阶段: lease_take
 put lease.json 422 重试 1（自举或并发写入）
-lease 取得 epoch 2 run 53295281099
+put lease.json 409 重试 2（自举或并发写入）
+lease 取得 epoch 3 run 53295471263
+承接方清理旧 inbox 残留 2 份（不重放）
 阶段: gate_init
 阶段: heartbeat
-值守启动: shell/dev poll 300ms idle 1200s 默认超时 90s 并行 / epoch 2
+值守启动: shell/dev poll 300ms idle 1200s 默认超时 90s 并行 / epoch 3
 put heartbeat.json 422 重试 1（自举或并发写入）
-put heartbeat.json 409 重试 2（自举或并发写入）
-put ack/61d2754ab670.json 422 重试 1（自举或并发写入）
-spawn 61d2754ab670 timeout 90s / workspace main / jobs 1 →
-延迟交接门闩: ["main", "rust-build", "zela-web"] 等旧 run 53294444055
-put jobs.json 422 重试 1（自举或并发写入）
-put jobs.json 409 重试 1（自举或并发写入）
-put out/61d2754ab670.json 422 重试 1（自举或并发写入）
-put out/61d2754ab670.json 409 重试 2（自举或并发写入）
-put out.json 422 重试 1（自举或并发写入）
-回执 61d2754ab670 exit 0 
-put ack/b9cc63af070c.json 409 重试 1（自举或并发写入）
-spawn b9cc63af070c timeout 90s / workspace scratch / jobs 1 →
+put ack/bec0a0882c23.json 422 重试 1（自举或并发写入）
+put ack/bec0a0882c23.json 409 重试 2（自举或并发写入）
+spawn bec0a0882c23 timeout 900s / workspace main / jobs 1 →
+spawn 8b12de7a5ff0 timeout 90s / workspace main / jobs 2 →
+put heartbeat.json 409 重试 1（自举或并发写入）
 put cmd.json 422 重试 1（自举或并发写入）
-门闩解除：旧 run 53294444055 completed，放行 0 条
-回执 b9cc63af070c exit 0 
-put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
-spawn 0dcbb1cc8f18 timeout 90s / workspace scratch / jobs 1 →
-put cmd.json 409 重试 1（自举或并发写入）
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
-spawn 51ddefae021a timeout 90s / workspace scratch / jobs 2 →
-回执 0dcbb1cc8f18 exit 0 
-回执 51ddefae021a exit 0 
-put ack/9472fbbd216b.json 409 重试 1（自举或并发写入）
-spawn 9472fbbd216b timeout 90s / workspace scratch / jobs 1 →
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
-put ack/bec0a0882c23.json 409 重试 1（自举或并发写入）
-spawn bec0a0882c23 timeout 900s / workspace main / jobs 2 →
-put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
-put out/9472fbbd216b.json 409 重试 1（自举或并发写入）
-回执 9472fbbd216b exit 0 
-put out/bec0a0882c23.json 409 重试 1（自举或并发写入）
+put handover.json 422 重试 1（自举或并发写入）
+交接形状（承接方写）: from 53295281099 → to 53295471263 / 门闩 ["main", "rust-build", "zela-web"]
+延迟交接门闩: ["main", "rust-build", "zela-web"] 等旧 run 53295281099
+put out/bec0a0882c23.json 422 重试 1（自举或并发写入）
+put out/bec0a0882c23.json 409 重试 2（自举或并发写入）
+put out.json 422 重试 1（自举或并发写入）
+put out.json 409 重试 2（自举或并发写入）
+回执 bec0a0882c23 exit 0 
+回执 8b12de7a5ff0 exit 0 
