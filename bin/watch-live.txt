@@ -154,3 +154,7 @@ spawn 2fc62fbf6119 timeout 900s / workspace main / jobs 1 →
 回执 2fc62fbf6119 exit 2 
 put jobs.json 409 重试 1（自举或并发写入）
 spawn 8839cd9e7eb8 timeout 90s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+回执 8839cd9e7eb8 exit 0 
+put cmd.json 409 重试 1（自举或并发写入）
+spawn 650c56b3fa8f timeout 900s / workspace main / jobs 1 →
