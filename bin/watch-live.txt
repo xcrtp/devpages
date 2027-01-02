@@ -6,131 +6,15 @@ bootstrap GET jobs.json → 200（contents/jobs.json?ref=shell/dev）
 bootstrap GET out.json → 200（contents/out.json?ref=shell/dev）
 阶段: lease_take
 put lease.json 422 重试 1（自举或并发写入）
-lease 取得 epoch 2 run 53270298812
-承接方清理旧 inbox 残留 2 份（不重放）
+lease 取得 epoch 3 run 53273497670
 阶段: gate_init
 阶段: heartbeat
-值守启动: shell/dev poll 300ms idle 1200s 默认超时 90s 并行 / epoch 2
-spawn 1189e5c0f7ec timeout 900s / workspace scratch / jobs 1 →
-put heartbeat.json 422 重试 1（自举或并发写入）
-交接形状（承接方写）: from 53269489842 → to 53270298812 / 门闩 ["main", "rust-build", "zela-web"]
-put out/1189e5c0f7ec.json 422 重试 1（自举或并发写入）
-put out.json 422 重试 1（自举或并发写入）
-回执 1189e5c0f7ec exit 1 
-put jobs.json 422 重试 1（自举或并发写入）
-spawn 43b5b1f503fb timeout 900s / workspace main / jobs 1 →
-put cmd.json 422 重试 1（自举或并发写入）
-回执 43b5b1f503fb exit 0 
-put heartbeat.json 409 重试 1（自举或并发写入）
-spawn 89755a6c2be9 timeout 900s / workspace main / jobs 1 →
-put cmd.json 409 重试 1（自举或并发写入）
-回执 89755a6c2be9 exit 0 
-spawn 731829536b14 timeout 900s / workspace main / jobs 1 →
-put out/731829536b14.json 409 重试 1（自举或并发写入）
-回执 731829536b14 exit 0 
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 4 次 / 30s）
-spawn 953d11c25b58 timeout 900s / workspace main / jobs 1 →
-put cmd.json 409 重试 1（自举或并发写入）
-回执 953d11c25b58 exit 0 
-put jobs.json 409 重试 1（自举或并发写入）
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
-spawn eccf1caa5aa9 timeout 900s / workspace main / jobs 1 →
-put cmd.json 409 重试 1（自举或并发写入）
-回执 eccf1caa5aa9 exit 0 
-put jobs.json 409 重试 1（自举或并发写入）
-spawn 67e4e1515d08 timeout 900s / workspace main / jobs 1 →
-回执 67e4e1515d08 exit 0 
-spawn c73d5aa1cec4 timeout 90s / workspace main / jobs 1 →
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
-put out/c73d5aa1cec4.json 409 重试 1（自举或并发写入）
-回执 c73d5aa1cec4 exit 0 
-put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
-spawn de2516936876 timeout 900s / workspace main / jobs 1 →
-put out/de2516936876.json 409 重试 1（自举或并发写入）
-回执 de2516936876 exit 0 
-put jobs.json 409 重试 1（自举或并发写入）
-spawn 54d4bf9f7f03 timeout 300s / workspace scratch / jobs 1 →
-put heartbeat.json 409 重试 1（自举或并发写入）
-回执 54d4bf9f7f03 exit 0 
-spawn a474d4501be1 timeout 900s / workspace scratch / jobs 1 →
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
-put out/a474d4501be1.json 409 重试 1（自举或并发写入）
-回执 a474d4501be1 exit 0 
-spawn 2ca58c0ebad5 timeout 900s / workspace main / jobs 1 →
-回执 2ca58c0ebad5 exit 0 
-spawn e4b8279101c4 timeout 900s / workspace main / jobs 1 →
-put jobs.json 409 重试 1（自举或并发写入）
-回执 e4b8279101c4 exit 0 
-spawn 938272ed3489 timeout 300s / workspace scratch / jobs 1 →
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
-put out.json 409 重试 1（自举或并发写入）
-回执 938272ed3489 exit 0 
-spawn b4fb0f13b504 timeout 90s / workspace scratch / jobs 1 →
-回执 b4fb0f13b504 exit 0 
-put heartbeat.json 409 重试 1（自举或并发写入）
-spawn 106f74fe7556 timeout 90s / workspace scratch / jobs 1 →
-回执 106f74fe7556 exit 0 
-put jobs.json 409 重试 1（自举或并发写入）
-spawn f26e59fddcbc timeout 90s / workspace scratch / jobs 1 →
-put out/f26e59fddcbc.json 409 重试 1（自举或并发写入）
-回执 f26e59fddcbc exit 0 
-spawn 27d4d9090d80 timeout 90s / workspace scratch / jobs 1 →
-回执 27d4d9090d80 exit 0 
-put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
-spawn 68364e2f2767 timeout 90s / workspace scratch / jobs 1 →
-回执 68364e2f2767 exit 0 
-put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
-spawn f5335c6e7150 timeout 900s / workspace scratch / jobs 1 →
-回执 f5335c6e7150 exit 2 
-put jobs.json 409 重试 1（自举或并发写入）
-put jobs.json 409 重试 1（自举或并发写入）
-spawn 0c20af4ee6f3 timeout 900s / workspace scratch / jobs 1 →
-回执 0c20af4ee6f3 exit 0 
-spawn 5e5a3a6ea83d timeout 900s / workspace scratch / jobs 1 →
-put out.json 409 重试 1（自举或并发写入）
-回执 5e5a3a6ea83d exit 0 
-spawn 2d962d9fef40 timeout 900s / workspace main / jobs 1 →
-回执 2d962d9fef40 exit 0 
-spawn a93e9ae49872 timeout 900s / workspace main / jobs 1 →
-回执 a93e9ae49872 exit 0 
-spawn a3545453f0dc timeout 900s / workspace main / jobs 1 →
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
-put out.json 409 重试 1（自举或并发写入）
-回执 a3545453f0dc exit 2 
-put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
-spawn b6077fc78151 timeout 900s / workspace main / jobs 1 →
-回执 b6077fc78151 exit 0 
-spawn d9aa2fce19bd timeout 300s / workspace scratch / jobs 1 →
-put cmd.json 409 重试 1（自举或并发写入）
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
-回执 d9aa2fce19bd exit 0 
-put jobs.json 409 重试 1（自举或并发写入）
-spawn 499aee663d01 timeout 90s / workspace main / jobs 1 →
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
-put out/499aee663d01.json 409 重试 1（自举或并发写入）
-回执 499aee663d01 exit 0 
-put jobs.json 409 重试 1（自举或并发写入）
-put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
-put heartbeat.json 409 重试 1（自举或并发写入）
-put jobs.json 409 重试 1（自举或并发写入）
-spawn 9fe2857f05a4 timeout 900s / workspace main / jobs 1 →
-put out/9fe2857f05a4.json 409 重试 1（自举或并发写入）
-回执 9fe2857f05a4 exit 0 
-put heartbeat.json 409 重试 1（自举或并发写入）
-spawn 1f5e99c01dd7 timeout 90s / workspace main / jobs 1 →
-put out/1f5e99c01dd7.json 409 重试 1（自举或并发写入）
-回执 1f5e99c01dd7 exit 0 
-put cmd.json 409 重试 1（自举或并发写入）
-spawn 2f01f74f75cd timeout 300s / workspace scratch / jobs 1 →
-put out/2f01f74f75cd.json 409 重试 1（自举或并发写入）
-回执 2f01f74f75cd exit 0 
-spawn cf62ab2eb77d timeout 900s / workspace main / jobs 1 →
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
-回执 cf62ab2eb77d exit 0 
-spawn 7724d8fc0a47 timeout 900s / workspace main / jobs 1 →
-put out.json 409 重试 1（自举或并发写入）
-回执 7724d8fc0a47 exit 0 
+值守启动: shell/dev poll 300ms idle 1200s 默认超时 90s 并行 / epoch 3
 spawn 76cb9ccb64bc timeout 300s / workspace scratch / jobs 1 →
-put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put heartbeat.json 422 重试 1（自举或并发写入）
+put handover.json 422 重试 1（自举或并发写入）
+交接形状（承接方写）: from 53270298812 → to 53273497670 / 门闩 ["main", "rust-build", "zela-web"]
+put out/76cb9ccb64bc.json 422 重试 1（自举或并发写入）
+put out.json 422 重试 1（自举或并发写入）
 回执 76cb9ccb64bc exit 0 
-值守结束（正常退出 / 让位 / 空闲超时）；工作缓存 post-save 将触发
+put jobs.json 422 重试 1（自举或并发写入）
