@@ -165,3 +165,8 @@ spawn 0d5b24247122 timeout 90s / workspace main / jobs 1 →
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
 回执 0d5b24247122 exit 0 
 put jobs.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+spawn e438ffc025fe timeout 900s / workspace scratch / jobs 1 →
+put out/e438ffc025fe.json 409 重试 1（自举或并发写入）
+回执 e438ffc025fe exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
