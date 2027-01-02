@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"d06958f80165","cmd":"bash setup10.sh","cwd":".","timeout":900,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"d799350e6aa3","cmd":"date -u; tail -30 /tmp/finish10.log | cut -c1-180","cwd":".","timeout":900,"workspace":"main"}
