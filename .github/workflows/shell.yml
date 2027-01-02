@@ -179,7 +179,9 @@ jobs:
               --bin loom-watch --target x86_64-unknown-linux-musl
             cp src/target/x86_64-unknown-linux-musl/release/loom-watch "$WB"
           fi
-          cargo test --offline --manifest-path src/Cargo.toml --bins 2>&1 | tail -30
+          # 测试只在开发时显式跑，onnet 启动默认零测试开销：
+          #   loom rrun 'cd src && cargo test --offline --bins'   （单测）
+          #   bash tests/integration.sh                            （集成）
           cp "$WB" /tmp/loom-watch
           chmod +x /tmp/loom-watch
           # 同一份 config 规则供 workspace 复算（PAT 实体不在 main 上）
