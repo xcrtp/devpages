@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"9d91bbc5c9c0","cmd":"git clone --depth 1 -b cache/dev-send-35baf5 https://x-access-token:$GH_TOKEN@github.com/$REPO.git /tmp/loom-get-$$ && mkdir -p $(dirname blob40k.bin) && cp /tmp/loom-get-$$/blob40k.bin blob40k.bin && rm -rf /tmp/loom-get-$$ && sha256sum blob40k.bin | cut -c1-12","cwd":".","timeout":900}
+{"schema":"hub-cmd/1","nonce":"78f850e20ae5","cmd":"","cwd":".","timeout":90,"workspace":"scratch","upload":{"path":"small.txt","total_sha12":"8d10051d868b","content":"aGVsbG8tdjMtc21hbGwK"}}
