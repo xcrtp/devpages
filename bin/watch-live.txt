@@ -86,3 +86,9 @@ spawn abcaf293931f timeout 900s / workspace main / jobs 2 →
 put out/abcaf293931f.json 409 重试 1（自举或并发写入）
 回执 abcaf293931f exit 0 
 spawn b47cdb673fe0 timeout 900s / workspace main / jobs 1 →
+put out/b47cdb673fe0.json 409 重试 1（自举或并发写入）
+put out.json 409 重试 1（自举或并发写入）
+回执 b47cdb673fe0 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 3bc299acdb1e timeout 300s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
