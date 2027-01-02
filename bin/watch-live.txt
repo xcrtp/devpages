@@ -42,3 +42,8 @@ put ack/e4ffec6bea6a.json 409 重试 1（自举或并发写入）
 spawn e4ffec6bea6a timeout 90s / workspace main / jobs 2 →
 回执 840de063581d exit 0 
 回执 e4ffec6bea6a exit 101 
+put heartbeat.json 409 重试 1（自举或并发写入）
+spawn 7eed4c418590 timeout 90s / workspace scratch / jobs 1 →
+回执 7eed4c418590 exit 0 
+spawn 43440b7d5ba0 timeout 900s / workspace main / jobs 1 →
+回执 43440b7d5ba0 exit 0 
