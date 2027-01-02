@@ -137,3 +137,343 @@ spawn 4e4d94965b94 timeout 300s / workspace scratch / jobs 1 →
 put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
 回执 4e4d94965b94 exit 0 
 put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+cmd.json 读取异常 403（稍后重试）
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 1869:31A38C:180FD6E:2698FA5:
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 21F5:37CABA:178574A:260286B:
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID BD57:2F99BE:17D7BF6:264DE08:
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+cmd.json 读取异常 403（稍后重试）（同类已抑制 13 次 / 30s）
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID DA76:9A3FD:180D916:2690519:6（同类已抑制 13 次 / 30s）
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID B2F7:9BAB2:18302BF:26B02A5:6（同类已抑制 13 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 5495:9BAB2:183034A:26B03CC:6（同类已抑制 5 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+cmd.json 读取异常 403（稍后重试）（同类已抑制 19 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID A847:3CCBEE:1845059:26CE87C:（同类已抑制 17 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID B39E:3F99D5:180CE81:26924B7:（同类已抑制 13 次 / 30s）
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID EB0C:2ED8B:178C6A6:2610704:6（同类已抑制 5 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+cmd.json 读取异常 403（稍后重试）（同类已抑制 11 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 4EA5:0D73:550F58:8AB577:6B38（同类已抑制 14 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 4877:3CCBEE:1845AD9:26CF8B7:（同类已抑制 13 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID D506:2BF0CD:1752481:25D8CD9:（同类已抑制 5 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+cmd.json 读取异常 403（稍后重试）（同类已抑制 8 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 3DF2:2DF014:17D1560:264A05C:（同类已抑制 11 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID C425:CCE99:17EEACD:2680B93:6（同类已抑制 13 次 / 30s）
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID EF17:2DCE61:1802ED0:268A726:（同类已抑制 5 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+cmd.json 读取异常 403（稍后重试）（同类已抑制 13 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID E94A:2D2B22:18251DA:26AC801:（同类已抑制 13 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID F089:0F08:90AF2E:E9FB7F:6B38（同类已抑制 13 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID EC04:9A3FD:1810209:269450B:6（同类已抑制 5 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+cmd.json 读取异常 403（稍后重试）（同类已抑制 18 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 2CD0:18F0ED:1843C5F:26BE901:（同类已抑制 13 次 / 30s）
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID F7DD:D07DE:1806FD6:267F1DD:6（同类已抑制 15 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 50AE:37CABA:1788EA8:260827C:（同类已抑制 5 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID B573:A237A:175AED6:25DF481:6（同类已抑制 12 次 / 30s）
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 7A88:2AB70B:17F2C0F:267BD50:（同类已抑制 17 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 0A45:299ED0:1835C25:26C0A8A:（同类已抑制 5 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+cmd.json 读取异常 403（稍后重试）（同类已抑制 16 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID CB94:213D87:1887482:270C027:（同类已抑制 17 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID EF17:2DCE61:1804FD2:268DE24:（同类已抑制 13 次 / 30s）
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID F649:0E51:37F015:60383E:6B38（同类已抑制 5 次 / 30s）
+cmd.json 读取异常 403（稍后重试）（同类已抑制 12 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 9119:23DC22:186541B:26DFD72:（同类已抑制 12 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID E95A:2A3F77:17F7127:2671396:（同类已抑制 5 次 / 30s）
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID BC65:1D4B07:17BD3E9:26443E1:（同类已抑制 13 次 / 30s）
+cmd.json 读取异常 403（稍后重试）（同类已抑制 13 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 7C5A:2E785A:17C81C1:264C974:（同类已抑制 13 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 0940:BF395:17833F9:26039F3:6（同类已抑制 13 次 / 30s）
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 109B:3509AE:1780E3F:2608F56:（同类已抑制 5 次 / 30s）
+cmd.json 读取异常 403（稍后重试）（同类已抑制 12 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 25BF:D07DE:18099C9:2683693:6（同类已抑制 15 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 2194:183AD8:177CC14:25FADB8:（同类已抑制 13 次 / 30s）
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 5B95:34333B:1804977:268AA04:（同类已抑制 5 次 / 30s）
+cmd.json 读取异常 403（稍后重试）（同类已抑制 19 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 2D55:2FA93F:17B0193:26279EE:（同类已抑制 5 次 / 30s）
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 3376:BF395:1784896:26059CD:6（同类已抑制 13 次 / 30s）
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 7B67:AEA87:187A681:26F6DCA:6（同类已抑制 16 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+cmd.json 读取异常 403（稍后重试）（同类已抑制 11 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID F9B0:1D1F2A:1771B72:25EF03F:（同类已抑制 5 次 / 30s）
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 9C8C:14C660:17F4839:2669D75:（同类已抑制 14 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID D7B7:99543:17EF96F:2676A4E:6（同类已抑制 14 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+cmd.json 读取异常 403（稍后重试）（同类已抑制 13 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID EDFF:306BF4:180B78D:268CFA5:（同类已抑制 5 次 / 30s）
+put handover.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 23AE:3183CC:18979B5:2716FB4:（同类已抑制 14 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 5A4A:309136:186032E:26E90B2:（同类已抑制 13 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+cmd.json 读取异常 403（稍后重试）（同类已抑制 13 次 / 30s）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put heartbeat.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 0CFB:316487:180E457:26973A6:（同类已抑制 5 次 / 30s）
+put jobs.json 失败 403 {
+	"message": "API rate limit exceeded for installation. If you reach out to GitHub Support for help, please include the request ID 8F65:A1B0F:178E98F:25FE2E6:6（同类已抑制 13 次 / 30s）
