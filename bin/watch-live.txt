@@ -105,3 +105,12 @@ put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 
 spawn 0cef4743d900 timeout 900s / workspace main / jobs 1 →
 put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
 回执 0cef4743d900 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 1575b1f61ec9 timeout 900s / workspace main / jobs 1 →
+回执 1575b1f61ec9 exit 0 
+spawn 953f91042c6c timeout 300s / workspace scratch / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 953f91042c6c exit 0 
+put ack/770ce9e5e4f5.json 409 重试 1（自举或并发写入）
+spawn 770ce9e5e4f5 timeout 300s / workspace scratch / jobs 1 →
