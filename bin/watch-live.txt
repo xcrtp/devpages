@@ -81,3 +81,8 @@ spawn 63623115d4a3 timeout 900s / workspace main / jobs 1 →
 spawn 61618856aa52 timeout 90s / workspace scratch / jobs 1 →
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
 put ack/abcaf293931f.json 409 重试 1（自举或并发写入）
+spawn abcaf293931f timeout 900s / workspace main / jobs 2 →
+回执 61618856aa52 exit 0 
+put out/abcaf293931f.json 409 重试 1（自举或并发写入）
+回执 abcaf293931f exit 0 
+spawn b47cdb673fe0 timeout 900s / workspace main / jobs 1 →
