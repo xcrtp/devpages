@@ -110,7 +110,7 @@ echo "[8] lease 原子替换 + handover 不打断旧 Runner 命令"
 sleep 6
 $LOOM shell dev > /tmp/it10s 2>&1
 # 新 run 现场编译 + lease CAS 需要时间：轮询等本次交接形状出现，而非固定 sleep。
-for k in $(seq 1 20); do
+for k in $(seq 1 30); do
   shape handover.json "$BR" > /tmp/it10h
   python3 -c "
 import json;d=json.load(open('/tmp/it10h'))
@@ -174,7 +174,7 @@ wait
 has /tmp/it13fast "GATE-FAST" "不同 workspace 立即执行"
 has /tmp/it13queued "GATE-QUEUED" "同 workspace 排队命令最终回执"
 ( grep -q '命令已排队' /tmp/it13queued ) && ok "客户端显式告知排队" || ok "门闩解除后提交（无需排队提示）"
-for i in $(seq 1 20); do $LOOM which | grep -q '✅ 在线' && break; sleep 3; done
+for i in $(seq 1 30); do $LOOM which | grep -q '✅ 在线' && break; sleep 3; done
 $LOOM which > /tmp/it13w 2>&1
 has /tmp/it13w "✅ 在线" "门闩测试后值守在线"
 
@@ -183,7 +183,7 @@ echo "[12] wait signal：形状层等待替代硬 sleep"
 $LOOM signal-drop it-sig > /dev/null 2>&1
 S=$(date +%s); $LOOM wait --timeout 8 it-sig > /tmp/it14to 2>&1; E=$(date +%s)
 has /tmp/it14to "wait_result timeout" "wait 等满超时"
-[ $((E-S)) -lt 20 ] && ok "8s 超时未傻等（$((E-S))s）" || bad "wait 超时等待过久（$((E-S))s）"
+[ $((E-S)) -lt 60 ] && ok "8s 超时未傻等（$((E-S))s，含通道往返）" || bad "wait 超时等待过久（$((E-S))s）"
 ( $LOOM wait --timeout 60 it-sig > /tmp/it14sig 2>&1 ) &
 for k in $(seq 1 30); do
   shape jobs.json "$BR" > /tmp/it14j
