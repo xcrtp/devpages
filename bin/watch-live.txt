@@ -128,3 +128,7 @@ put out.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 3
 put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
 spawn 136fa6288b8a timeout 900s / workspace main / jobs 1 →
 回执 136fa6288b8a exit 0 
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 86d37e84f2b5 timeout 300s / workspace scratch / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）
+回执 86d37e84f2b5 exit 0 
