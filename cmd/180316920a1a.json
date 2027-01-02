@@ -1,1 +1,0 @@
-{"schema":"hub-cmd/1","nonce":"180316920a1a","cmd":"python3 -c "import glob;css=open(glob.glob(\"/tmp/zela/apps/studio/dist/assets/*.css\")[0],errors=\"replace\").read();i=css.find(\"panel-head\");print(css[max(0,i-20):i+350])"","cwd":".","timeout":900,"workspace":"main"}
