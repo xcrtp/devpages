@@ -1,1 +1,0 @@
-{"schema":"hub-cmd/1","nonce":"ce84e847fcc8","cmd":"echo ===build-seg; sed -n "60,95p" /tmp/finish4.log","cwd":".","timeout":900,"workspace":"scratch"}
