@@ -51,3 +51,8 @@ put jobs.json 409 重试 1（自举或并发写入）
 put heartbeat.json 409 重试 1（自举或并发写入）
 put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
 put jobs.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）
+spawn e23ff7134861 timeout 90s / workspace scratch / jobs 1 →
+回执 e23ff7134861 exit 0 
+spawn b9654c11f579 timeout 90s / workspace scratch / jobs 1 →
+回执 b9654c11f579 exit 0 
