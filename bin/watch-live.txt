@@ -137,3 +137,9 @@ put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 �
 put out/broken.json 422 重试 1（自举或并发写入）
 回执 broken exit 0 
 回执 b98e0ca98899 exit 2 
+put ack/93fbacf909eb.json 409 重试 1（自举或并发写入）
+spawn 93fbacf909eb timeout 90s / workspace scratch / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）
+put out/93fbacf909eb.json 409 重试 1（自举或并发写入）
+回执 93fbacf909eb exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
