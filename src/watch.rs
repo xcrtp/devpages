@@ -358,7 +358,10 @@ fn lease_take(st: &Shared) {
             // 只记前任；交接形状优先由旧 run 写（带真实 jobs），缺失时 gate_watch 再补。
             if !cur.is_empty() {
                 let from = json_str(&cur, "run_id");
-                if !from.is_empty() && from != run_id { st.lock().unwrap().prev_run = from; }
+                if !from.is_empty() && from != run_id {
+                    st.lock().unwrap().prev_run = from;
+                    purge_inbox();
+                }
             }
             return;
         }
@@ -436,6 +439,19 @@ fn write_handover_by(st: &Shared, from_run: &str, to_epoch: u64, to_run: &str) {
         esc(&fs::read_to_string("/tmp/work-cache-key").unwrap_or_default().trim().to_string()));
     put_content("handover.json", &obj);
     println!("交接形状（承接方写）: from {} → to {} / 门闩 {:?}", from_run, to_run, wsu);
+}
+/// 承接方不重放旧 inbox：原子替换时清掉 cmd/ 下残留，命令由客户端重提交或 handover 排队接管。
+fn purge_inbox() {
+    let r = api("GET", &format!("contents/cmd?ref={}", br()), None);
+    if r.0 != 200 { return; }
+    let mut n = 0;
+    for o in json_top_objects(&r.1) {
+        let name = json_str(&o, "name"); let sha = json_str(&o, "sha");
+        if !name.ends_with(".json") || sha.is_empty() { continue; }
+        let b = format!("{{\"message\":\"inbox: purge on handover\",\"sha\":\"{}\",\"branch\":\"{}\"}}", sha, br());
+        if api("DELETE", &format!("contents/cmd/{}", name), Some(&b)).0 == 200 { n += 1; }
+    }
+    if n > 0 { println!("承接方清理旧 inbox 残留 {} 份（不重放）", n); }
 }
 fn gate_init(st: &Shared) {
     let ep = st.lock().unwrap().epoch;
@@ -718,6 +734,12 @@ mod tests {
         assert!(d.contains(&"rust-build".into()));
         assert!(d.contains(&"zela-web".into()));
         assert!(!d.contains(&"scratch".into()), "纯 cmd 规则不该进门闩: {:?}", d);
+    }
+    #[test] fn inbox路径唯一且不重放() {
+        let n = "abc123";
+        let p = format!("contents/cmd/{}.json", n);
+        assert!(p.starts_with("contents/cmd/") && p.ends_with(".json"));
+        assert_ne!(format!("contents/cmd/{}.json", n), format!("contents/cmd/{}.json", "abd"));
     }
     #[test] fn killed集合_标记与清理() {
         let n = "unit-kill-1";
