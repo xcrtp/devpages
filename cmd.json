@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"63ee9ae86a3e","cmd":"nohup bash finish7.sh > /tmp/finish7.log 2>&1 & echo pid=$!; sleep 20; tail -26 /tmp/finish7.log","cwd":".","timeout":90,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"bd44117831fb","cmd":"grep -o "grid-template-columns:minmax([^)]*)" /tmp/zela/apps/studio/dist/assets/*.css | head -5; echo ===; grep -o "overflow-x:hidden" /tmp/zela/apps/studio/dist/assets/*.css | head -3; echo ===; grep -o "\.inspect \.kv>div" /tmp/zela/apps/studio/dist/assets/*.css | head -3","cwd":".","timeout":900,"workspace":"main"}
