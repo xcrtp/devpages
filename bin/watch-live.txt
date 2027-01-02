@@ -56,3 +56,7 @@ spawn d76d2d5c7868 timeout 900s / workspace scratch / jobs 1 →
 put out/d76d2d5c7868.json 409 重试 1（自举或并发写入）
 回执 d76d2d5c7868 exit 2 
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn f7cce1bd85b0 timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 f7cce1bd85b0 exit 0 
