@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"2c518762c704","cmd":"sleep 60; echo KILLED-NO","cwd":".","timeout":90,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"f9b3980fbfba","cmd":"tail -35 /tmp/finish8.log | cut -c1-180","cwd":".","timeout":900,"workspace":"main"}
