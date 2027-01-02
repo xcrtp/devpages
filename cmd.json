@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"0dcbb1cc8f18","cmd":"echo PATH=$PATH; command -v bun || echo NO_BUN; ls -l $HOME/.bun/bin/bun 2>/dev/null || true; echo ===setup; head -30 /tmp/work-cache-setup.sh 2>/dev/null || true; echo ===registry; cat bin/work-cache.json 2>/dev/null || true","cwd":".","timeout":90,"workspace":"scratch"}
+{"schema":"hub-cmd/1","nonce":"9472fbbd216b","cmd":"echo GATE-FAST","cwd":".","timeout":90,"workspace":"scratch"}
