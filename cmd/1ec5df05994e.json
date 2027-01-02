@@ -1,1 +1,0 @@
-{"schema":"hub-cmd/1","nonce":"1ec5df05994e","cmd":"stat -c "%y %s" /tmp/finish9.log; tail -40 /tmp/finish9.log | cut -c1-175","cwd":".","timeout":900,"workspace":"main"}
