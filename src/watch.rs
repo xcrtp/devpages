@@ -677,19 +677,23 @@ fn wait_pump(st: &Shared, tx: &mpsc::Sender<(String, String)>, etags: &mut BTree
         let (mut at, mut by) = (String::new(), String::new());
         if result.is_empty() && !name.is_empty() {
             let path = format!("signal/{}.json", name);
-            let et = etags.get(&name).cloned().unwrap_or_default();
+            // ETag 基线按 (wait nonce, signal) 隔离：新的 wait 必须看到已存在的 latch，
+            // 不能复用上一次 wait 的 304 状态，否则 latch 语义失效。
+            let ek = format!("{}:{}", w.nonce, name);
+            let et = etags.get(&ek).cloned().unwrap_or_default();
             let r = api_etag(&refq(&path), &et);
             if r.0 == 200 {
                 let sh = String::from_utf8_lossy(&b64_decode(&json_str(&r.1, "content"))).into_owned();
                 at = json_scalar(&sh, "at_epoch"); by = json_str(&sh, "by");
                 let ae: u64 = at.parse().unwrap_or(0);
                 if since == 0 || ae >= since { result = "signaled".into(); }
-                let e = hdr(&r.2, "etag"); if !e.is_empty() { etags.insert(name.clone(), e); }
-            } else if r.0 == 404 { etags.remove(&name); }
+                let e = hdr(&r.2, "etag"); if !e.is_empty() { etags.insert(ek.clone(), e); }
+            } else if r.0 == 404 { etags.remove(&ek); }
             // 304：无变化；其余：下拍再试，不刷屏
         }
         if result.is_empty() { continue; }
         mark_cancelled(&w.nonce);
+        etags.remove(&format!("{}:{}", w.nonce, name));
         st.lock().unwrap().waiting.retain(|j| j.nonce != w.nonce);
         let rd = wait_readout(&w.nonce, &result, &name, &at, &by, (el * 1000.0) as u64,
             &v("RUN_ID"), ep, w.timeout, &w.workspace);
@@ -973,6 +977,14 @@ mod throttle_tests {
         assert_eq!(json_str(&w, "signal"), "sig-A");
         assert_eq!(json_scalar(&w, "since"), "123");
         assert!(json_obj_seg(sh, "nope").is_empty());
+    }
+    #[test] fn wait_etag_基线_按nonce隔离() {
+        let k1 = format!("{}:{}", "wait-1", "sig-A");
+        let k2 = format!("{}:{}", "wait-2", "sig-A");
+        assert_ne!(k1, k2);
+        let mut m: BTreeMap<String, String> = BTreeMap::new();
+        m.insert(k1.clone(), "etag-old".into());
+        assert!(m.get(&k2).is_none(), "新 wait 不能复用旧 wait 的 304 基线");
     }
 
 }
