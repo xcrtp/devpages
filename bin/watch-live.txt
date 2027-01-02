@@ -47,3 +47,7 @@ wait 2df6eecaec5b → signaled（17566ms，it-sig）
 门闩解除：旧 run 53296657785 completed，放行 0 条
 put out.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
 回执 1133f0611c9a exit 0 
+回执 2df6eecaec5b exit 0 
+wait d78de8ae4217 等信号 it-sig / 20s（形状层，不 spawn bash）
+put handover.json 409 重试 1（自举或并发写入）
+交接形状（承接方写）: from 53296657785 → to 53296844742 / 门闩 ["main", "rust-build", "zela-web"]
