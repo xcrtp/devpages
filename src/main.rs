@@ -289,7 +289,7 @@ fn json_arr(s: &str, key: &str) -> Vec<String> {
     let inner = &rest[a + 1..a + 1 + b];
     let mut out = vec![]; let mut q = inner.split('"'); q.next();
     while let Some(x) = q.next() {
-        if !x.trim().is_empty() { out.push(x.replace("\\\"", "\"").replace("\\n", "\n")); }
+        if !x.trim().is_empty() { out.push(x.replace("\"", "\"").replace("\\n", "\n")); }
         q.next();
     }
     out
@@ -1131,7 +1131,7 @@ fn unesc(s: &str) -> String {
 fn esc(s: &str) -> String {
     let mut o = String::new();
     for c in s.chars() {
-        match c { '"' => o.push_str("\\\""), '\\' => o.push_str("\\\\"),
+        match c { '"' => o.push_str("\""), '\\' => o.push_str("\\"),
                   '\n' => o.push_str("\\n"), '\r' => o.push_str("\\r"),
                   '\t' => o.push_str("\\t"),
                   c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
@@ -1393,7 +1393,7 @@ fn shell_run(cmd: &str, cwd: &str, timeout: u64, workspace: &str) {
         println!("编译读数    cache_hit {} / 耗时 {}s（会话内，无需 build-readout）",
             json_scalar(&t, "cache_hit"), json_scalar(&t, "compile_seconds"));
     }
-    let out = json_str(&t, "stdout").replace("\\n", "\n").replace("\\\"", "\"");
+    let out = json_str(&t, "stdout").replace("\\n", "\n").replace("\"", "\"");
     let err = json_str(&t, "stderr").replace("\\n", "\n");
     if !out.trim().is_empty() { println!("\n--- stdout ---\n{}", out.trim_end()); }
     if !err.trim().is_empty() { println!("\n--- stderr ---\n{}", err.trim_end()); }
@@ -1557,17 +1557,17 @@ fn send_bytes(bytes: &[u8], dest: &str) -> bool {
     }
     match tier {
         "small" | "parts" => {
-            let mut up = format!("{{\\\"path\\\":\\\"{}\\\",\\\"total_sha12\\\":\\\"{}\\\"", esc(dest), total);
+            let mut up = format!("{{\"path\":\"{}\",\"total_sha12\":\"{}\"", esc(dest), total);
             if tier == "small" {
-                up.push_str(&format!(",\\\"content\\\":\\\"{}\\\"", b64_encode(bytes)));
+                up.push_str(&format!(",\"content\":\"{}\"", b64_encode(bytes)));
             } else {
                 let ps: Vec<String> = bytes.chunks(part_size()).enumerate()
-                    .map(|(i, c)| format!("{{\\\"seq\\\":{},\\\"content\\\":\\\"{}\\\"}}", i, b64_encode(c))).collect();
-                up.push_str(&format!(",\\\"parts\\\":[{}]", ps.join(",")));
+                    .map(|(i, c)| format!("{{\"seq\":{},\"content\":\"{}\"}}", i, b64_encode(c))).collect();
+                up.push_str(&format!(",\"parts\":[{}]", ps.join(",")));
             }
             up.push('}');
             let nonce = shell_nonce(&format!("upload:{}:{}", dest, total));
-            let shape = format!("{{\\\"schema\\\":\\\"hub-cmd/1\\\",\\\"nonce\\\":\\\"{}\\\",\\\"cmd\\\":\\\"\\\",\\\"cwd\\\":\\\".\\\",\\\"timeout\\\":90,\\\"workspace\\\":\\\"scratch\\\",\\\"upload\\\":{}}}", nonce, up);
+            let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":90,\"workspace\":\"scratch\",\"upload\":{}}}", nonce, up);
             println!("档         {}（{} 片 / {} 字节，一次提交 runner 内合并）",
                 tier, if tier == "small" { 1 } else { (bytes.len()+part_size()-1)/part_size() }, bytes.len());
             let Some(t) = shell_submit(&shape) else { return false; };
@@ -1606,10 +1606,10 @@ fn send_bytes_legacy(bytes: &[u8], dest: &str, total: &str) -> bool {
     println!("档         parts-legacy（{} 片，逐片一次命令）", ps.len());
     for (i, c) in ps.iter().enumerate() {
         let part_dest = format!("{}.part{}", dest, i);
-        let up = format!("{{\\\"path\\\":\\\"{}\\\",\\\"content\\\":\\\"{}\\\",\\\"total_sha12\\\":\\\"{}\\\"}}",
+        let up = format!("{{\"path\":\"{}\",\"content\":\"{}\",\"total_sha12\":\"{}\"}}",
             esc(&part_dest), b64_encode(c), hex6(c));
         let nonce = shell_nonce(&format!("part:{}:{}", dest, i));
-        let shape = format!("{{\\\"schema\\\":\\\"hub-cmd/1\\\",\\\"nonce\\\":\\\"{}\\\",\\\"cmd\\\":\\\"\\\",\\\"cwd\\\":\\\".\\\",\\\"timeout\\\":90,\\\"workspace\\\":\\\"scratch\\\",\\\"upload\\\":{}}}", nonce, up);
+        let shape = format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":90,\"workspace\":\"scratch\",\"upload\":{}}}", nonce, up);
         if shell_submit(&shape).is_none() { return false; }
     }
     let parts: Vec<String> = (0..ps.len()).map(|i| format!("{}.part{}", dest, i)).collect();
@@ -1785,7 +1785,7 @@ fn shell_steps(path: &str) {
     println!("步数        {} / 各项 {:?}", codes.len().saturating_sub(1), &codes[1..]);
     println!("elapsed_ms  {}（runner 内）", json_scalar(&t, "elapsed_ms"));
     println!("往返        {} ms", t0.elapsed().as_millis());
-    let out = json_str(&t, "stdout").replace("\\n", "\n").replace("\\\"", "\"");
+    let out = json_str(&t, "stdout").replace("\\n", "\n").replace("\"", "\"");
     if !out.trim().is_empty() { println!("\n--- stdout ---\n{}", out.trim_end()); }
 }
 
