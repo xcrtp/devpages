@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"a6ceb249f959","cmd":"nohup bash finish3.sh > /tmp/finish3.log 2>&1 & echo pid=$!; sleep 6; tail -8 /tmp/finish3.log","cwd":".","timeout":90,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"3b33655d980d","cmd":"echo ===done; grep FINISH3_DONE /tmp/finish3.log || echo running; echo ===stage; grep -E "^=== " /tmp/finish3.log | tail -6; echo ===tail; tail -10 /tmp/finish3.log | cut -c1-160; echo ===err; grep -iE "^error|error\[|could not compile|NO_UNSIGNED" /tmp/finish3.log | tail -5 | cut -c1-160","cwd":".","timeout":900,"workspace":"scratch"}
