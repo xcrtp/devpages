@@ -114,3 +114,12 @@ spawn 2ca145d1580f timeout 900s / workspace main / jobs 1 →
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
 回执 2ca145d1580f exit 0 
 spawn 160b719e84a4 timeout 300s / workspace scratch / jobs 1 →
+put out/160b719e84a4.json 409 重试 1（自举或并发写入）
+回执 160b719e84a4 exit 2 
+spawn 6a0fbb26ecf5 timeout 300s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 6a0fbb26ecf5 exit 2 
+spawn da1009296a39 timeout 900s / workspace main / jobs 1 →
+回执 da1009296a39 exit 1 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+spawn f9a23bacb4e2 timeout 90s / workspace scratch / jobs 1 →
