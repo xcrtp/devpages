@@ -1,1 +1,0 @@
-{"schema":"hub-cmd/1","nonce":"b3350cc26e76","cmd":"date -u; tail -28 /tmp/finish9.log | cut -c1-180","cwd":".","timeout":900,"workspace":"main"}
