@@ -1,0 +1,1 @@
+{"schema":"hub-cmd/1","nonce":"b184189bff15","cmd":"echo ===head; head -60 /tmp/finish4.log; echo ===dist; ls -l /tmp/zela/apps/studio/dist/assets/; echo ===src; grep -c startFrame /tmp/zela/apps/studio/src/bridge.ts","cwd":".","timeout":900,"workspace":"scratch"}
