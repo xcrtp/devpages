@@ -1195,6 +1195,13 @@ fn shell_nonce(seed: &str) -> String {
 
 /// 提交命令形状到会话分支，等到同 nonce 的读数。命令与回传共用这一条通道。
 /// 心跳新鲜度准入：不新鲜就带理由拒收，绝不提交命令后傻等 180s。
+/// run 状态读数：只在心跳不新鲜时查一次，走 PAT 侧 api()，不占 installation 池。
+fn run_alive(rid: &str) -> bool {
+    if rid.is_empty() { return false; }
+    api("GET", &format!("actions/runs/{}", rid), None)
+        .map(|x| json_str(&x, "status") == "in_progress").unwrap_or(false)
+}
+fn alive_from(status_ok: bool, age: u64) -> bool { status_ok && age <= 600 }
 fn hb_state() -> (bool, String) {
     let br = shell_branch(&session());
     let bust = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
@@ -1209,7 +1216,19 @@ fn hb_state() -> (bool, String) {
     let at = json_str(&t, "at");
     match iso_epoch(&at).map(|x| now_epoch().saturating_sub(x)) {
         Some(a) if a <= 20 => (true, format!("心跳 {}s 前", a)),
-        Some(a) => (false, format!("心跳已停 {}s，值守可能已退出", a)),
+        Some(a) => {
+            // 轮换空窗：新 run 已起、心跳仍属旧 run。以 run 状态 + 心跳新鲜度共同判定。
+            let lease = api_raw(&format!("contents/lease.json?ref={}", br))
+                .map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+            let rids = [json_str(&lease, "run_id"), json_str(&read("bin/shell.json"), "run_id")];
+            for rid in &rids {
+                if alive_from(run_alive(rid), a) {
+                    return (true, format!("心跳已停 {}s，但 run {} 仍 in_progress（轮换窗口，允许提交）", a, rid));
+                }
+            }
+            (false, format!("心跳已停 {}s，值守可能已退出（lease run {} 非 in_progress）", a,
+                if rids[0].is_empty() { "-" } else { rids[0].as_str() }))
+        },
         None => (false, format!("心跳时间不可解析: {}", at)),
     }
 }
@@ -1237,15 +1256,26 @@ fn wait_timeout() -> u64 {
     envv("WAIT_TIMEOUT").and_then(|x| x.parse::<u64>().ok()).unwrap_or(960).clamp(30, 7200)
 }
 
-/// 提交一份命令形状：cmd.json（最新一条兼容读数）+ cmd/<nonce>.json（并行 inbox，唯一路径）。
-/// 409 重试；两处都是覆盖式/唯一路径，可安全重提交。
+/// 受理形状：值守在 spawn 前写 ack/<nonce>.json，客户端据此消「已受理但回写冲突」假阴性。
+fn ack_path(nonce: &str) -> String { format!("ack/{}.json", nonce) }
+fn nanos_client() -> u128 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos()).unwrap_or(0)
+}
+fn inbox_acked(nonce: &str, br: &str) -> bool {
+    api_raw(&format!("contents/{}?ref={}&n={}", ack_path(nonce), br, nanos_client()))
+        .map(|b| json_str(&String::from_utf8_lossy(&b), "nonce") == nonce).unwrap_or(false)
+}
+fn out_arrived(nonce: &str, br: &str) -> bool {
+    api_raw(&format!("contents/out/{}.json?ref={}&n={}", nonce, br, nanos_client()))
+        .map(|b| json_str(&String::from_utf8_lossy(&b), "nonce") == nonce).unwrap_or(false)
+}
+/// 提交一份命令形状到唯一 inbox；409 时先查 ack，命中即「已受理」，不报失败。
 fn submit_shape(shape: &str, br: &str, nonce: &str) -> bool {
-    // 执行依据唯一：cmd/<nonce>.json 是按 nonce 的唯一路径，并发提交互不覆盖。
-    // cmd.json 由值守单线程写最新读数，客户端不碰，消除并发 sha 冲突。
     let inbox = format!("contents/cmd/{}.json", nonce);
     let content = b64_encode(shape.as_bytes());
-    // 首次直接 PUT（省一次 GET 往返）；仅当形状已存在/并发冲突时才取 sha 更新。
     let mut sha = String::new();
+    let mut reason = "inbox_conflict".to_string();
     for attempt in 0..4 {
         let shaf = if sha.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", sha) };
         let ibody = format!("{{\"message\":\"cmd: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
@@ -1254,6 +1284,8 @@ fn submit_shape(shape: &str, br: &str, nonce: &str) -> bool {
             Some(x) if x.contains("\"content\"") => return true,
             Some(x) if x.contains("409") || x.contains("is at ")
                 || (x.contains("422") && x.contains("sha")) => {
+                if inbox_acked(nonce, br) { return true; }  // 值守已受理，删除与写入撞车不算失败
+                reason = if x.contains("422") { "sha_mismatch" } else { "inbox_conflict" }.into();
                 sha = api("GET", &format!("{}?ref={}", inbox, br), None)
                     .map(|x| json_str(&x, "sha")).unwrap_or_default();
                 std::thread::sleep(std::time::Duration::from_millis(250 * (attempt + 1)));
@@ -1263,7 +1295,13 @@ fn submit_shape(shape: &str, br: &str, nonce: &str) -> bool {
             None => { println!("❌ 提交命令失败（会话分支可能不存在）"); return false; }
         }
     }
-    println!("❌ 提交命令失败：inbox 并发写入重试 4 次仍未成功");
+    if inbox_acked(nonce, br) || out_arrived(nonce, br) {
+        println!("ℹ 提交通道冲突但已受理 {}（ack/out 读数），不报失败", nonce);
+        return true;
+    }
+    let rid = json_str(&read("bin/shell.json"), "run_id");
+    println!("❌ 提交命令失败：reason={} run_id={} out/{}.json 未出现（可重提）",
+        reason, if rid.is_empty() { "-" } else { rid.as_str() }, nonce);
     false
 }
 
@@ -1302,9 +1340,13 @@ fn shell_submit(shape: &str) -> Option<String> {
         }
         // 提交被并发覆盖的兜底：久未受理则重提交自己的形状（cmd.json + 唯一 inbox）。
         if resubmits < 4 && last_resubmit.elapsed().as_secs() >= 2 {
-            last_resubmit = std::time::Instant::now(); resubmits += 1;
-            println!("ℹ 未受理，重提交本命令形状（第 {} 次）", resubmits);
-            let _ = submit_shape(shape, &br, &nonce);
+            last_resubmit = std::time::Instant::now();
+            if inbox_acked(&nonce, &br) { resubmits = 4; }  // 已受理，不再制造写删冲突
+            else {
+                resubmits += 1;
+                println!("ℹ 未受理，重提交本命令形状（第 {} 次）", resubmits);
+                let _ = submit_shape(shape, &br, &nonce);
+            }
         }
         if t0.elapsed() > limit {
             println!("❌ 回执等待上限 {}s（LOOM_WAIT_TIMEOUT 可调）；以 nonce 为准，命令可能仍在执行", wait_timeout());
@@ -2083,14 +2125,15 @@ fn lrun(cmd: &str, cwd: &str) {
 // 覆盖式形状，显式注册、不隐式扫描；判定与保存仍由外部 actions/cache 完成。
 
 fn wc_path() -> PathBuf { root().join("bin/work-cache.json") }
-fn wc_load() -> (Vec<String>, Vec<String>) {
+fn wc_load() -> (Vec<String>, Vec<String>, String) {
     let s = fs::read_to_string(wc_path()).unwrap_or_default();
-    (json_arr(&s, "paths"), json_arr(&s, "setup"))
+    (json_arr(&s, "paths"), json_arr(&s, "setup"), json_str(&s, "setup_script"))
 }
-fn wc_text(paths: &[String], setups: &[String]) -> String {
+fn wc_text(paths: &[String], setups: &[String], script: &str) -> String {
     let arr = |v: &[String]| v.iter().map(|x| format!("    \"{}\"", esc(x))).collect::<Vec<_>>().join(",\n");
-    format!("{{\n  \"schema\": \"hub-work-cache/1\",\n  \"note\": \"注册值守 runner 重启时自动恢复的工作缓存；显式注册，不隐式扫描\",\n  \"paths\": [\n{}\n  ],\n  \"setup\": [\n{}\n  ]\n}}\n",
-        arr(paths), arr(setups))
+    let sc = if script.is_empty() { String::new() } else { format!(",\n  \"setup_script\": \"{}\"", esc(script)) };
+    format!("{{\n  \"schema\": \"hub-work-cache/1\",\n  \"note\": \"注册值守 runner 重启时自动恢复的工作缓存；显式注册，不隐式扫描\",\n  \"paths\": [\n{}\n  ],\n  \"setup\": [\n{}\n  ]{}\n}}\n",
+        arr(paths), arr(setups), sc)
 }
 /// 覆盖式提交到后端 main：runner checkout 时读的就是这份形状。
 fn wc_push(txt: &str) -> bool {
@@ -2108,7 +2151,7 @@ fn wc_push(txt: &str) -> bool {
 }
 fn work_cache_cmd(a: &[String]) {
     let sub = a.first().map(|s| s.as_str()).unwrap_or("show");
-    let (mut paths, mut setups) = wc_load();
+    let (mut paths, mut setups, mut script) = wc_load();
     let mut changed = false;
     match sub {
         "add" => {
@@ -2130,10 +2173,15 @@ fn work_cache_cmd(a: &[String]) {
             if paths.len()==p0 && setups.len()==s0 { println!("未找到注册项: {}", v); return; }
             changed = true;
         },
+        "script" => {
+            let c = a.get(1).map(|s| s.as_str()).unwrap_or("");
+            if c.is_empty() || c.contains("..") { println!("用法: loom work-cache script <main 上脚本路径>"); return; }
+            script = c.to_string(); changed = true;
+        },
         "show" | "push" => {},
-        _ => { println!("用法: loom work-cache [show|add <路径>|setup \"<命令>\"|del <值>|push]"); return; }
+        _ => { println!("用法: loom work-cache [show|add <路径>|setup \"<命令>\"|script <路径>|del <值>|push]"); return; }
     }
-    let txt = wc_text(&paths, &setups);
+    let txt = wc_text(&paths, &setups, &script);
     if changed || sub == "push" {
         let _ = fs::write(wc_path(), &txt);
         println!("推送        {}", if wc_push(&txt) { "✅ 已覆盖式提交到后端 main" } else { "❌ 失败" });
@@ -2144,6 +2192,7 @@ fn work_cache_cmd(a: &[String]) {
     for p in &paths { println!("  {}", p); }
     println!("恢复命令    {} 条", setups.len());
     for c in &setups { println!("  {}", c); }
+    println!("恢复脚本    {}", if script.is_empty() { "-（用 work-cache script <路径> 登记）".into() } else { script.clone() });
     let br = shell_branch(&session());
     let run_key = api_raw(&format!("contents/out.json?ref={}", br))
         .map(|b| json_str(&String::from_utf8_lossy(&b), "work_cache_key")).unwrap_or_default();
@@ -2154,7 +2203,10 @@ fn work_cache_cmd(a: &[String]) {
     if !run_key.is_empty() && !main_key.is_empty() && run_key != main_key {
         println!("⚠ 两者不一致：注册已更新，但当前 run 用的是旧 key；下次正常退出 post-save 后才落盘。");
     }
-    println!("runner 启动时按此形状 restore，job 正常结束时由 actions/cache post-save；cancel 不保存。");
+    let run_paths = api_raw(&format!("contents/out.json?ref={}", br))
+        .map(|b| json_str(&String::from_utf8_lossy(&b), "work_cache_paths")).unwrap_or_default();
+    println!("当前 run 恢复   {}", if run_paths.is_empty() { "-（无读数）".into() } else { run_paths.replace(',', " ") });
+    println!("\nrunner 启动时按此形状 restore，job 正常结束时由 actions/cache post-save；cancel 不保存。");
 }
 
 /// 让值守正常退出（触发 actions/cache 的 post-save），不做 cancel。
@@ -2243,6 +2295,9 @@ fn jobs_show() {
     println!("run_id      {}", json_str(&t, "run_id"));
     println!("默认超时    {} s", json_scalar(&t, "default_timeout"));
     println!("在跑        {} 条", json_scalar(&t, "count"));
+    let brk = json_str(&t, "blocked_reason");
+    if !brk.is_empty() { println!("阻塞原因    {}", brk); }
+    println!("等待信号    {} 条", { let mut n = 0; for _ in json_objs(&t, "waiting") { n += 1; } n });
     for o in json_objs(&t, "jobs") {
         println!("  {} | {} | 已跑 {}ms / 余 {}ms / timeout {}s / pid {}",
             json_str(&o, "nonce"), json_str(&o, "cmd"),
@@ -2393,6 +2448,89 @@ fn project_clone(url: &str, dir: &str) {
     shell_run(&cmd, ".", 90, &workspace_for(".", &cmd));
 }
 
+
+// ── Wait signal：形状层等待，替代 Agent 的硬 sleep ─────────────────────
+// latch 语义：signal/<名>.json 覆盖式单文件，先到也认；--since 可限定时间窗。
+// wait 是特殊 cmd 形状，值守不 spawn bash、不占执行线程，收敛仍按 nonce。
+fn signal_name_ok(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && !s.contains('/') && !s.contains("..")
+        && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+}
+fn signal_path(name: &str) -> String { format!("signal/{}.json", name) }
+fn session_put(path: &str, obj: &str) -> bool {
+    let br = shell_branch(&session());
+    let sha = api("GET", &format!("contents/{}?ref={}", path, br), None)
+        .map(|x| json_str(&x, "sha")).unwrap_or_default();
+    let extra = if sha.is_empty() { String::new() } else { format!(",\"sha\":\"{}\"", sha) };
+    let body = format!("{{\"message\":\"shape: {}\",\"content\":\"{}\",\"branch\":\"{}\"{}}}",
+        esc(path), b64_encode(obj.as_bytes()), br, extra);
+    match api("PUT", &format!("contents/{}", path), Some(&body)) {
+        Some(x) if x.contains("\"content\"") => true,
+        Some(x) => { println!("写入失败: {}", x.trim()); false },
+        None => false,
+    }
+}
+fn signal_set(name: &str) {
+    if !signal_name_ok(name) { println!("用法: loom signal <名>（字母数字 - _，≤64）"); return; }
+    let obj = format!("{{\"schema\":\"hub-signal/1\",\"name\":\"{}\",\"at_epoch\":{},\"by\":\"{}\",\"nonce\":\"{}\"}}",
+        esc(name), now_epoch(), esc(&agent_name()), esc(&shell_nonce("signal")));
+    println!("## loom signal — {}", name);
+    println!("形状        {}", signal_path(name));
+    println!("信号        {}", if session_put(&signal_path(name), &obj) { "✅ 已置位（latch）" } else { "❌ 未写入" });
+    println!("\n等待方用 loom wait {}；loom signal-drop {} 清除。", name, name);
+}
+fn signal_drop(name: &str) {
+    if !signal_name_ok(name) { println!("用法: loom signal-drop <名>"); return; }
+    let br = shell_branch(&session());
+    let p = format!("contents/{}", signal_path(name));
+    let sha = api("GET", &format!("{}?ref={}", p, br), None)
+        .map(|x| json_str(&x, "sha")).unwrap_or_default();
+    if sha.is_empty() { println!("信号 {} 本就不在（无需清除）", name); return; }
+    let body = format!("{{\"message\":\"signal: drop\",\"sha\":\"{}\",\"branch\":\"{}\"}}", sha, br);
+    println!("信号        {}", match api("DELETE", &p, Some(&body)) {
+        Some(_) => "✅ 已清除", None => "❌ 清除失败"
+    });
+}
+fn wait_shape(nonce: &str, name: &str, timeout: u64, since: u64) -> String {
+    format!("{{\"schema\":\"hub-cmd/1\",\"nonce\":\"{}\",\"cmd\":\"\",\"cwd\":\".\",\"timeout\":{},\"workspace\":\"scratch\",\"wait\":{{\"signal\":\"{}\",\"since\":{}}}}}",
+        nonce, timeout, esc(name), since)
+}
+fn wait_cmd(a: &[String]) {
+    let mut timeout = 90u64; let mut since = 0u64; let mut i = 0;
+    while i < a.len() {
+        match a[i].as_str() {
+            "--long" => { timeout = 900; i += 1; },
+            "--timeout" => {
+                i += 1;
+                let v = a.get(i).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
+                if v == 0 || v > 3600 { println!("用法: --timeout <1..3600 秒>"); return; }
+                timeout = v; i += 1;
+            },
+            "--since" => { i += 1; since = a.get(i).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0); i += 1; },
+            _ => break,
+        }
+    }
+    let name = a.get(i).map(|s| s.as_str()).unwrap_or("");
+    if !signal_name_ok(name) { println!("用法: loom wait [--long|--timeout N|--since <epoch>] <信号名>"); return; }
+    counted_bump();
+    let nonce = shell_nonce(&format!("wait:{}", name));
+    let shape = wait_shape(&nonce, name, timeout, since);
+    let t0 = std::time::Instant::now();
+    println!("## loom wait — {}（{}）\n", name, shell_branch(&session()));
+    println!("超时        {} s{}", timeout, if timeout == 90 { "（默认；长等待用 --long/--timeout）" } else { "（显式指定）" });
+    if since > 0 { println!("since       {}（只认此后置位的信号）", since); }
+    let Some(t) = shell_submit(&shape) else { println!("❌ wait 未回执"); return; };
+    let wr = json_str(&t, "wait_result");
+    println!("exit_code   {}", json_scalar(&t, "exit_code"));
+    println!("wait_result {}", if wr.is_empty() { "-" } else { wr.as_str() });
+    println!("wait_signal {}", json_str(&t, "wait_signal"));
+    println!("elapsed_ms  {}（runner 内）", json_scalar(&t, "elapsed_ms"));
+    if !json_str(&t, "signal_at").is_empty() { println!("signal_at   {}", json_str(&t, "signal_at")); }
+    println!("往返        {} ms", t0.elapsed().as_millis());
+    let out = json_str(&t, "stdout").replace("\\n", "\n");
+    if !out.trim().is_empty() { println!("\n--- stdout ---\n{}", out.trim_end()); }
+}
+
 fn usage() {
     println!("loom — 单二进制 · 项目无关的自包含工具包\n\
 核心: 二进制只认角色，不认文档名；开发规范由 init 模板投影；项目由 loom clone / loom send / loom rrun 注入远端开发。\n\
@@ -2415,10 +2553,12 @@ fn usage() {
     loom clone <url> [目录]     远端仓库克隆 + 设当前项目\n\
     loom send <本地> [远端路径]  上传文件（orphan 强推 → runner 取回 → 回收，无分片）\n\
     loom git <status|push|pull|clone>  本地 Git 仓 ↔ 远程仓拓扑同步\n\
-    loom work-cache [show|add|setup|del|push]  注册 runner 重启恢复的工作缓存\n\
+    loom work-cache [show|add|setup|script|del|push]  注册 runner 重启恢复的工作缓存\n\
     loom rrun [--long|--timeout N] <命令>  默认 90s，长命令须显式指定\n\
     loom jobs | loom kill <nonce> | loom handover  后台命令精细管理\n\
     loom workspace [cwd] [命令]  cwd+cmd 模式映射（config 内嵌）\n\
+    loom signal <名> | loom signal-drop <名>   置位/清除 latch 信号\n\
+    loom wait [--long|--timeout N|--since <epoch>] <信号名>  形状层等待信号或超时\n\
     loom lrun <命令> [cwd]       本地执行（计数埋点）\n\
     loom rrun <命令> [cwd]       远端值守执行（计数埋点）\n\
     loom run <命令> [cwd]        归位别名：同 rrun\n\
@@ -2484,6 +2624,9 @@ fn main() {
         Some("lrun") => lrun(a.get(1).map(|s| s.as_str()).unwrap_or(""), a.get(2).map(|s| s.as_str()).unwrap_or(".")),
         Some("rrun") | Some("run") => rrun_opts(&a[1..]),
         Some("jobs") => jobs_show(),
+        Some("signal") => signal_set(a.get(1).map(|s| s.as_str()).unwrap_or("")),
+        Some("signal-drop") => signal_drop(a.get(1).map(|s| s.as_str()).unwrap_or("")),
+        Some("wait") => wait_cmd(&a[1..]),
         Some("workspace") => workspace_show(&a[1..]),
         Some("handover") => handover_show(),
         Some("kill") => job_kill(a.get(1).map(|s| s.as_str()).unwrap_or("")),
@@ -2641,4 +2784,36 @@ mod ws_tests {
         assert_eq!(ws_match("", ".", "echo ok"), "main");
         assert_eq!(ws_default(""), "main");
     }
+    #[test] fn 存活判定_轮换窗口() {
+        assert!(alive_from(true, 131));
+        assert!(alive_from(true, 600));
+        assert!(!alive_from(true, 601));
+        assert!(!alive_from(false, 5));
+    }
+    #[test] fn signal名准入() {
+        assert!(signal_name_ok("handover-ok_2"));
+        assert!(!signal_name_ok(""));
+        assert!(!signal_name_ok("a/b"));
+        assert!(!signal_name_ok("..x"));
+        assert!(!signal_name_ok("a b"));
+        assert_eq!(signal_path("ok"), "signal/ok.json");
+    }
+    #[test] fn wait形状_七选一_且不占执行线程() {
+        let s = wait_shape("n1", "sig-A", 90, 0);
+        assert!(shape_sane(&s));
+        assert_eq!(json_str(&s, "nonce"), "n1");
+        assert_eq!(json_str(&s, "cmd"), "");
+        assert_eq!(json_str(&s, "workspace"), "scratch");
+        assert_eq!(json_scalar(&s, "timeout"), "90");
+        let w = json_obj_seg(&s, "wait");
+        assert_eq!(json_str(&w, "signal"), "sig-A");
+        assert_eq!(json_scalar(&w, "since"), "0");
+        assert_eq!(json_scalar(&wait_shape("n2", "sig-B", 300, 123), "timeout"), "300");
+    }
+    #[test] fn ack与out路径_按nonce唯一() {
+        assert_eq!(ack_path("abc"), "ack/abc.json");
+        assert_ne!(ack_path("abc"), ack_path("abd"));
+        assert!(ack_path("abc").starts_with("ack/"));
+    }
+
 }
