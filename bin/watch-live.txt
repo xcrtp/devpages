@@ -137,3 +137,7 @@ spawn 92a09d8a92ba timeout 90s / workspace scratch / jobs 1 →
 回执 92a09d8a92ba exit 0 
 spawn 7175a1ba6b67 timeout 900s / workspace main / jobs 1 →
 回执 7175a1ba6b67 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+spawn 6fbf3b72a425 timeout 900s / workspace main / jobs 1 →
+回执 6fbf3b72a425 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
