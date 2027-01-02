@@ -1,17 +1,20 @@
 阶段: bootstrap
 bootstrap GET cmd.json → 200（contents/cmd.json?ref=shell/dev）
 bootstrap GET heartbeat.json → 200（contents/heartbeat.json?ref=shell/dev）
-bootstrap GET lease.json → 404（contents/lease.json?ref=shell/dev）
+bootstrap GET lease.json → 200（contents/lease.json?ref=shell/dev）
 bootstrap GET jobs.json → 200（contents/jobs.json?ref=shell/dev）
-bootstrap GET out.json → 404（contents/out.json?ref=shell/dev）
+bootstrap GET out.json → 200（contents/out.json?ref=shell/dev）
 阶段: lease_take
-lease 取得 epoch 1 run 53269489842
+put lease.json 422 重试 1（自举或并发写入）
+lease 取得 epoch 2 run 53270298812
+承接方清理旧 inbox 残留 2 份（不重放）
 阶段: gate_init
 阶段: heartbeat
-值守启动: shell/dev poll 300ms idle 1200s 默认超时 90s 并行 / epoch 1
+值守启动: shell/dev poll 300ms idle 1200s 默认超时 90s 并行 / epoch 2
+spawn 1189e5c0f7ec timeout 900s / workspace scratch / jobs 1 →
 put heartbeat.json 422 重试 1（自举或并发写入）
+交接形状（承接方写）: from 53269489842 → to 53270298812 / 门闩 ["main", "rust-build", "zela-web"]
+put out/1189e5c0f7ec.json 422 重试 1（自举或并发写入）
+put out.json 422 重试 1（自举或并发写入）
+回执 1189e5c0f7ec exit 1 
 put jobs.json 422 重试 1（自举或并发写入）
-spawn bad5eefbd6e2 timeout 90s / workspace scratch / jobs 1 →
-put cmd.json 422 重试 1（自举或并发写入）
-put heartbeat.json 409 重试 1（自举或并发写入）
-回执 bad5eefbd6e2 exit 0 
