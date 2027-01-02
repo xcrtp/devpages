@@ -180,3 +180,4 @@ put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 �
 spawn 683c8e8b4f6c timeout 900s / workspace main / jobs 1 →
 put out/683c8e8b4f6c.json 409 重试 1（自举或并发写入）
 回执 683c8e8b4f6c exit 0 
+spawn 9a4a40a02dc5 timeout 90s / workspace scratch / jobs 1 →
