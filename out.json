@@ -1,1 +1,1 @@
-{"schema":"hub-cmd-readout/1","nonce":"3835190d65a7","exit_code":0,"stdout":"PAR-B\n","stderr":"","elapsed_ms":8016,"bin_sha12":"","runner":"Linux","cache_hit":"","cache_matched_key":"","work_cache_hit":"true","work_cache_key":"","work_cache_registry_key":"39973004ccc2","run_id":"53294444055","epoch":1,"timeout":90,"workspace":"main","work_cache_paths":"src/target,/tmp/zela"}
+{"schema":"hub-cmd-readout/1","nonce":"843a7d2b3512","exit_code":0,"stdout":"killed 2fd000d21687","stderr":"","elapsed_ms":0}
