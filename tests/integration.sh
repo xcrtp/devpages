@@ -11,6 +11,8 @@ PASS=0; FAIL=0
 ok(){ echo "  PASS $1"; PASS=$((PASS+1)); }
 bad(){ echo "  FAIL $1"; FAIL=$((FAIL+1)); }
 has(){ grep -q -- "$2" "$1" 2>/dev/null && ok "$3" || bad "$3"; }
+# 只取 stdout 段：标题行 "## loom run — <命令>" 含命令文本，会造成假阳性。
+stdout_only(){ awk '/--- stdout ---/{f=1;next} /--- stderr ---/{f=0} f' "$1"; }
 shape(){ curl -s --max-time 20 -H "Authorization: Bearer $TOK" -H "Accept: application/vnd.github.raw+json" "$API/contents/$1?ref=$2&n=$(date +%s%N)"; }
 echo "== loom 集成测试 =="
 
@@ -32,17 +34,17 @@ has /tmp/it4 "exit_code   0" "exit_code 0"
 echo "[3] 显式超时管理（--timeout 2 / sleep 20）"
 S=$(date +%s); $LOOM rrun --timeout 2 'sleep 20; echo NEVER' > /tmp/it5 2>&1; E=$(date +%s)
 has /tmp/it5 "exit_code   124" "超时返回 124"
-( grep -A30 -- '--- stdout ---' /tmp/it5 | grep -v '^## loom' | grep -q 'NEVER' ) && bad "超时后无 NEVER 输出" || ok "超时后无 NEVER 输出"
+( stdout_only /tmp/it5 | grep -q 'NEVER' ) && bad "超时后无 NEVER 输出" || ok "超时后无 NEVER 输出"
 [ $((E-S)) -lt 20 ] && ok "2s 超时未傻等（$((E-S))s）" || bad "超时等待过久"
 
 echo "[4] 并行执行（两条 sleep 8）"
 S=$(date +%s)
 ( $LOOM rrun 'sleep 8; echo PAR-A' > /tmp/it6a 2>&1 ) &
 ( $LOOM rrun 'sleep 8; echo PAR-B' > /tmp/it6b 2>&1 ) &
-for k in $(seq 1 20); do
+for k in $(seq 1 40); do
   shape jobs.json "$BR" > /tmp/it6j
   python3 -c "import json;d=json.load(open('/tmp/it6j'));assert d['count']>=2" 2>/dev/null && break
-  sleep 1
+  sleep 0.5
 done
 python3 - <<'PY' && ok "jobs.json 显示在跑 >=2 条" || bad "jobs.json 未显示并行"
 import json
@@ -73,7 +75,7 @@ print(j[0]['nonce'] if j else '')")
 [ -n "$N" ] && ok "取到在跑 nonce $N" || bad "取不到在跑 nonce"
 if [ -n "$N" ]; then $LOOM kill "$N" > /tmp/it7k 2>&1; has /tmp/it7k "killed $N" "kill 回执"; fi
 wait
-( grep -A30 -- '--- stdout ---' /tmp/it7out | grep -v '^## loom' | grep -q 'KILLED-NO' ) && bad "被 kill 命令仍输出" || ok "被 kill 命令已终止"
+( stdout_only /tmp/it7out | grep -q 'KILLED-NO' ) && bad "被 kill 命令仍输出" || ok "被 kill 命令已终止"
 
 echo "[6] 非法 cmd.json 容错"
 SHA=$(shape cmd.json "$BR" | python3 -c "import sys,json;print(json.load(sys.stdin)['sha'])" 2>/dev/null || curl -s --max-time 20 -H "Authorization: Bearer $TOK" "$API/contents/cmd.json?ref=$BR" | python3 -c "import sys,json;print(json.load(sys.stdin)['sha'])")
@@ -175,6 +177,71 @@ has /tmp/it13queued "GATE-QUEUED" "同 workspace 排队命令最终回执"
 for i in $(seq 1 20); do $LOOM which | grep -q '✅ 在线' && break; sleep 3; done
 $LOOM which > /tmp/it13w 2>&1
 has /tmp/it13w "✅ 在线" "门闩测试后值守在线"
+
+
+echo "[12] wait signal：形状层等待替代硬 sleep"
+$LOOM signal-drop it-sig > /dev/null 2>&1
+S=$(date +%s); $LOOM wait --timeout 8 it-sig > /tmp/it14to 2>&1; E=$(date +%s)
+has /tmp/it14to "wait_result timeout" "wait 等满超时"
+[ $((E-S)) -lt 20 ] && ok "8s 超时未傻等（$((E-S))s）" || bad "wait 超时等待过久（$((E-S))s）"
+( $LOOM wait --timeout 60 it-sig > /tmp/it14sig 2>&1 ) &
+for k in $(seq 1 30); do
+  shape jobs.json "$BR" > /tmp/it14j
+  python3 -c "import json;d=json.load(open('/tmp/it14j'));assert any(x.get('signal')=='it-sig' for x in d.get('waiting',[]))" 2>/dev/null && break
+  sleep 0.5
+done
+python3 - <<'PY' && ok "jobs.json 呈现 waiting 读数" || bad "waiting 读数缺失"
+import json
+d=json.load(open('/tmp/it14j'))
+assert any(x.get('signal')=='it-sig' for x in d.get('waiting',[])), d
+print('   waiting',[(x['nonce'],x['signal']) for x in d['waiting']])
+PY
+$LOOM signal it-sig > /tmp/it14s 2>&1
+has /tmp/it14s "已置位" "signal 置位 latch"
+wait
+has /tmp/it14sig "wait_result signaled" "signal 提前唤醒 wait"
+has /tmp/it14sig "signal_at" "回执带 signal_at"
+shape signal/it-sig.json "$BR" > /tmp/it14sp
+python3 - <<'PY' && ok "signal 形状结构化可审计" || bad "signal 形状缺失"
+import json
+d=json.load(open('/tmp/it14sp'))
+assert d['schema']=='hub-signal/1' and d['name']=='it-sig' and d['at_epoch']>0, d
+print('   by',d['by'],'at_epoch',d['at_epoch'])
+PY
+# latch 语义：信号先到，wait 后起也应立刻 signaled
+$LOOM wait --timeout 20 it-sig > /tmp/it14latch 2>&1
+has /tmp/it14latch "wait_result signaled" "latch：先到信号也认"
+# kill 一个等待中的 nonce
+( $LOOM wait --timeout 90 it-kill > /tmp/it14kill 2>&1 ) &
+for k in $(seq 1 30); do
+  shape jobs.json "$BR" > /tmp/it14kj
+  python3 -c "import json;d=json.load(open('/tmp/it14kj'));assert any(x.get('signal')=='it-kill' for x in d.get('waiting',[]))" 2>/dev/null && break
+  sleep 0.5
+done
+NK=$(python3 -c "
+import json
+d=json.load(open('/tmp/it14kj'))
+w=[x for x in d.get('waiting',[]) if x.get('signal')=='it-kill']
+print(w[0]['nonce'] if w else '')")
+if [ -n "$NK" ]; then $LOOM kill "$NK" > /tmp/it14kk 2>&1; has /tmp/it14kk "killed wait" "kill 取消 wait 回执"; else bad "取不到 wait nonce"; fi
+wait
+has /tmp/it14kill "wait_result cancelled" "wait 被 kill 取消"
+$LOOM signal-drop it-sig > /tmp/it14d 2>&1
+has /tmp/it14d "已清除" "signal-drop 清除 latch"
+
+echo "[13] ack 消假阴性 + 阻塞原因读数"
+$LOOM rrun 'echo ACK-OK' > /tmp/it15 2>&1
+has /tmp/it15 "ACK-OK" "ack 后短命令回执"
+( grep -q '提交命令失败' /tmp/it15 ) && bad "仍有提交失败假阴性" || ok "无提交失败假阴性"
+shape jobs.json "$BR" > /tmp/it15j
+python3 - <<'PY' && ok "jobs.json 带 blocked_reason 字段" || bad "blocked_reason 缺失"
+import json
+d=json.load(open('/tmp/it15j'))
+assert 'blocked_reason' in d and 'waiting' in d, d
+print('   blocked_reason',repr(d['blocked_reason']))
+PY
+$LOOM work-cache show > /tmp/it15w 2>&1
+has /tmp/it15w "当前 run 恢复" "work-cache show 并排实际恢复路径"
 
 echo
 echo "== 结果: PASS=$PASS FAIL=$FAIL =="
