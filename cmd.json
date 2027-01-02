@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"8b12de7a5ff0","cmd":"sleep 2; echo GATE-QUEUED","cwd":".","timeout":90,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"3746d452417e","cmd":"","cwd":".","timeout":8,"workspace":"scratch","wait":{"signal":"it-sig","since":0}}
