@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"broken
+{"schema":"hub-cmd/1","nonce":"b98e0ca98899","cmd":"echo CWD=$PWD; ls -l finish8.sh /home/runner/work/devpages/devpages/finish8.sh /tmp/finish8.sh 2>&1; echo ===grep; grep -n "参数契约破损\|错误参数" /home/runner/work/devpages/devpages/finish8.sh finish8.sh 2>/dev/null | head -10; sha256sum finish8.sh /home/runner/work/devpages/devpages/finish8.sh 2>/dev/null","cwd":".","timeout":900,"workspace":"scratch"}
