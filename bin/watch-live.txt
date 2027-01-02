@@ -20,3 +20,15 @@ put out.json 422 重试 1（自举或并发写入）
 put jobs.json 422 重试 1（自举或并发写入）
 spawn 43b5b1f503fb timeout 900s / workspace main / jobs 1 →
 put cmd.json 422 重试 1（自举或并发写入）
+回执 43b5b1f503fb exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）
+spawn 89755a6c2be9 timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）
+回执 89755a6c2be9 exit 0 
+spawn 731829536b14 timeout 900s / workspace main / jobs 1 →
+put out/731829536b14.json 409 重试 1（自举或并发写入）
+回执 731829536b14 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 4 次 / 30s）
+spawn 953d11c25b58 timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）
+回执 953d11c25b58 exit 0 
