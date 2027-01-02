@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"c73d5aa1cec4","cmd":"nohup bash finish.sh > /tmp/finish.log 2>&1 & echo pid=$!; sleep 5; tail -8 /tmp/finish.log","cwd":".","timeout":90,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"de2516936876","cmd":"cd src && cargo build --release --offline --bin loom --manifest-path Cargo.toml --target x86_64-unknown-linux-musl 2>&1 | tail -3; sha256sum target/x86_64-unknown-linux-musl/release/loom | cut -c1-12","cwd":".","timeout":900}
