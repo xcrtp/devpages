@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"1133f0611c9a","cmd":"echo HOST=$(hostname); command -v bun || echo NO_BUN; ls -l $HOME/.bun/bin/bun 2>/dev/null || true; ls -ld /tmp/zela 2>/dev/null || echo NO_ZELA; ls -l finish8.sh restore8.sh launch8.sh zela-git.tar.gz zela-apps.zip 2>/dev/null || true; echo EPOCH; cat /tmp/work-cache-key 2>/dev/null","cwd":".","timeout":900,"workspace":"scratch"}
+{"schema":"hub-cmd/1","nonce":"d78de8ae4217","cmd":"","cwd":".","timeout":20,"workspace":"scratch","wait":{"signal":"it-sig","since":0}}
