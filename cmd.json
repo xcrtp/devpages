@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"6e540d7b4e04","cmd":"","cwd":".","timeout":300,"workspace":"scratch","put":"src/target/x86_64-unknown-linux-musl/release/loom"}
+{"schema":"hub-cmd/1","nonce":"d0479bfb5efc","cmd":"cd src && cargo test --offline --bins","cwd":".","timeout":90,"workspace":"main"}
