@@ -82,3 +82,4 @@ spawn 68364e2f2767 timeout 90s / workspace scratch / jobs 1 →
 put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
 spawn f5335c6e7150 timeout 900s / workspace scratch / jobs 1 →
 回执 f5335c6e7150 exit 2 
+put jobs.json 409 重试 1（自举或并发写入）
