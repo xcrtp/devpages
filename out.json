@@ -1,1 +1,1 @@
-{"schema":"hub-cmd-readout/1","nonce":"7dc0e9bd8954","exit_code":0,"stdout":"killed wait 3273457855e2","stderr":"","elapsed_ms":0}
+{"schema":"hub-cmd-readout/1","nonce":"3273457855e2","exit_code":137,"stdout":"","stderr":"","elapsed_ms":51786,"wait_result":"cancelled","wait_signal":"it-kill","signal_at":"","signal_by":"","run_id":"53296844742","epoch":5,"timeout":90,"workspace":"scratch"}
