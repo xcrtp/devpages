@@ -1,1 +1,0 @@
-{"schema":"hub-cmd/1","nonce":"246693277261","cmd":"bash cont10.sh 2>/dev/null | grep -E "apk_asset OK|acl_contract OK|page=|apk=|demos=|TUNNEL=" ","cwd":".","timeout":900,"workspace":"main"}
