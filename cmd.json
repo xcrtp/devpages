@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":""}
+{"schema":"hub-cmd/1","nonce":"a5e9dd546e19","cmd":"echo ALIVE; date -u; hostname; ls -d /tmp/zela-upstream 2>/dev/null || echo NO_UPSTREAM; ls -d /tmp/zela 2>/dev/null || echo NO_ZELA","cwd":".","timeout":90,"workspace":"scratch"}
