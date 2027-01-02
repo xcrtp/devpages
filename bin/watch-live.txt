@@ -72,3 +72,6 @@ spawn 2d4b702377ec timeout 90s / workspace scratch / jobs 1 →
 put out.json 409 重试 1（自举或并发写入）
 回执 2d4b702377ec exit 0 
 spawn 315072b2016b timeout 900s / workspace main / jobs 1 →
+put out/315072b2016b.json 409 重试 1（自举或并发写入）
+回执 315072b2016b exit 0 
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
