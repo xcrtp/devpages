@@ -1,0 +1,1 @@
+{"schema":"hub-cmd-readout/1","nonce":"eed8c3adf229","exit_code":0,"stdout":"c9d8a111a968\n","stderr":"Cloning into '/tmp/loom-get-4292'...\n","elapsed_ms":2003,"bin_sha12":"","runner":"Linux","cache_hit":"","cache_matched_key":"","work_cache_hit":"true","work_cache_key":"","work_cache_registry_key":"39973004ccc2","run_id":"53280789010","epoch":4,"timeout":900,"workspace":"main"}
