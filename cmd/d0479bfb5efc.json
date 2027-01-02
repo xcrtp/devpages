@@ -1,1 +1,0 @@
-{"schema":"hub-cmd/1","nonce":"d0479bfb5efc","cmd":"cd src && cargo test --offline --bins","cwd":".","timeout":90,"workspace":"main"}
