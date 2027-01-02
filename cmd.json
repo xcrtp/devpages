@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"18466ba33b97","cmd":"","cwd":".","timeout":90,"workspace":"scratch","upload":{"path":"show4.sh","total_sha12":"d31ef593a658","content":"IyEvdXNyL2Jpbi9lbnYgYmFzaAplY2hvICI9PT0gbGluZXMgNTgtMTAwID09PSIKcHl0aG9uMyAtIDw8J1BZJwpscyA9IG9wZW4oIi90bXAvZmluaXNoNC5sb2ciLCBlcnJvcnM9InJlcGxhY2UiKS5yZWFkKCkuc3BsaXRsaW5lcygpCmZvciBpLCBsIGluIGVudW1lcmF0ZShsc1s1NzoxMDBdLCA1OCk6CiAgICBwcmludChpLCBsWzoxOTBdKQpQWQo="}}
+{"schema":"hub-cmd/1","nonce":"537a80835dae","cmd":"bash show4.sh","cwd":".","timeout":900,"workspace":"main"}
