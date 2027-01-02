@@ -78,12 +78,18 @@ jobs:
           url = "https://api.github.com/repos/" + repo + "/contents/bin/work-cache.json?ref=main"
           r = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
                                                    "Accept": "application/vnd.github+json"})
+          # 优先读 checkout 出来的本地注册（零网络、零 token 依赖），失败再回退 API。
           try:
-              with urllib.request.urlopen(r, timeout=20) as x:
-                  raw = base64.b64decode(json.loads(x.read())["content"])
+              raw = open("bin/work-cache.json", "rb").read()
+              print("注册来自本地 checkout", len(raw), "字节")
           except Exception as e:
-              print("工作缓存注册不可读:", e)
-              raw = b"{}"
+              print("本地注册不可读，回退 API:", e)
+              try:
+                  with urllib.request.urlopen(r, timeout=20) as x:
+                      raw = base64.b64decode(json.loads(x.read())["content"])
+              except Exception as e2:
+                  print("工作缓存注册不可读:", e2)
+                  raw = b"{}"
           m = json.loads(raw or b"{}")
           paths = m.get("paths") or []
           setups = m.get("setup") or []
@@ -175,6 +181,8 @@ jobs:
           WB=src/target/loom-watch-$WSHA
           if [ ! -x "$WB" ]; then
             echo "现场编译 loom-watch $WSHA（产物将随 src/target 由 post-save 缓存）"
+            # 恢复步骤偶尔 skipped 时 musl target 可能未装；幂等补装，避免启动即崩。
+            rustup target add x86_64-unknown-linux-musl 2>&1 | tail -3 || true
             cargo build --release --offline --manifest-path src/Cargo.toml \
               --bin loom-watch --target x86_64-unknown-linux-musl
             cp src/target/x86_64-unknown-linux-musl/release/loom-watch "$WB"
