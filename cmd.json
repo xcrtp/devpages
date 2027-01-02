@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"e92142dc0cd4","cmd":"echo ACK-OK","cwd":".","timeout":90,"workspace":"scratch"}
+{"schema":"hub-cmd/1","nonce":"659a17d5904d","cmd":"tail -55 /tmp/finish8.log | cut -c1-180","cwd":".","timeout":900,"workspace":"main"}
