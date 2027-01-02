@@ -6,29 +6,167 @@ bootstrap GET jobs.json → 200（contents/jobs.json?ref=shell/dev）
 bootstrap GET out.json → 200（contents/out.json?ref=shell/dev）
 阶段: lease_take
 put lease.json 422 重试 1（自举或并发写入）
-lease 取得 epoch 4 run 53296657785
-承接方清理旧 inbox 残留 1 份（不重放）
+put lease.json 409 重试 2（自举或并发写入）
+lease 取得 epoch 3 run 53295471263
+承接方清理旧 inbox 残留 2 份（不重放）
 阶段: gate_init
 阶段: heartbeat
-值守启动: shell/dev poll 300ms idle 1200s 默认超时 90s 并行 / epoch 4
+值守启动: shell/dev poll 300ms idle 1200s 默认超时 90s 并行 / epoch 3
 put heartbeat.json 422 重试 1（自举或并发写入）
-put heartbeat.json 409 重试 2（自举或并发写入）
-put ack/759201cafa82.json 422 重试 1（自举或并发写入）
-spawn 759201cafa82 timeout 90s / workspace scratch / jobs 1 →
-put ack/86bc5d9b5395.json 422 重试 1（自举或并发写入）
-put ack/86bc5d9b5395.json 409 重试 2（自举或并发写入）
-put ack/86bc5d9b5395.json 失败 409 {"message":"is at 4ba590b5721b21b1f75e3e651b09ce6c7c4da70a but expected 06f85527ac31a9ab11c00ffc57b9ce12bd9d9619","documentation_url":"https://docs.github.com/r
-spawn 86bc5d9b5395 timeout 900s / workspace main / jobs 2 →
+put ack/bec0a0882c23.json 422 重试 1（自举或并发写入）
+put ack/bec0a0882c23.json 409 重试 2（自举或并发写入）
+spawn bec0a0882c23 timeout 900s / workspace main / jobs 1 →
+spawn 8b12de7a5ff0 timeout 90s / workspace main / jobs 2 →
+put heartbeat.json 409 重试 1（自举或并发写入）
 put cmd.json 422 重试 1（自举或并发写入）
 put handover.json 422 重试 1（自举或并发写入）
-交接形状（承接方写）: from 53295471263 → to 53296657785 / 门闩 ["main", "rust-build", "zela-web"]
-延迟交接门闩: ["main", "rust-build", "zela-web"] 等旧 run 53295471263
-put out/759201cafa82.json 422 重试 1（自举或并发写入）
-put out/759201cafa82.json 409 重试 2（自举或并发写入）
+交接形状（承接方写）: from 53295281099 → to 53295471263 / 门闩 ["main", "rust-build", "zela-web"]
+延迟交接门闩: ["main", "rust-build", "zela-web"] 等旧 run 53295281099
+put out/bec0a0882c23.json 422 重试 1（自举或并发写入）
+put out/bec0a0882c23.json 409 重试 2（自举或并发写入）
 put out.json 422 重试 1（自举或并发写入）
-回执 759201cafa82 exit 0 
-put out/86bc5d9b5395.json 422 重试 1（自举或并发写入）
-回执 86bc5d9b5395 exit 0 
+put out.json 409 重试 2（自举或并发写入）
+回执 bec0a0882c23 exit 0 
+回执 8b12de7a5ff0 exit 0 
 put jobs.json 422 重试 1（自举或并发写入）
 put jobs.json 409 重试 2（自举或并发写入）
+put ack/3746d452417e.json 409 重试 1（自举或并发写入）
+wait 3746d452417e 等信号 it-sig / 8s（形状层，不 spawn bash）
 put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+排队 b21fcfcc030e workspace main（旧 run 53295281099 post-save 中）
+put cmd.json 409 重试 1（自举或并发写入）
+wait 3746d452417e → timeout（16808ms，it-sig）
+put out/3746d452417e.json 409 重试 1（自举或并发写入）
+回执 3746d452417e exit 124 
+wait a6875df5424a 等信号 it-sig / 60s（形状层，不 spawn bash）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+门闩解除：旧 run 53295281099 completed，放行 1 条
+spawn b21fcfcc030e timeout 900s / workspace main / jobs 1 →
+put handover.json 409 重试 1（自举或并发写入）
+交接形状（承接方写）: from 53295281099 → to 53295471263 / 门闩 ["main", "rust-build", "zela-web"]
+回执 b21fcfcc030e exit 0 
+spawn bd591cb9e4c3 timeout 90s / workspace scratch / jobs 1 →
+回执 bd591cb9e4c3 exit 0 
+spawn bc2d058ac898 timeout 90s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）
+回执 bc2d058ac898 exit 0 
+spawn 2f39f0501fea timeout 90s / workspace scratch / jobs 1 →
+put out/2f39f0501fea.json 409 重试 1（自举或并发写入）
+回执 2f39f0501fea exit 0 
+wait a6875df5424a → timeout（62861ms，it-sig）
+回执 a6875df5424a exit 124 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+wait 605e404925e1 等信号 it-sig / 20s（形状层，不 spawn bash）
+put cmd.json 409 重试 1（自举或并发写入）
+spawn 6b5c762268de timeout 900s / workspace main / jobs 1 →
+put out/6b5c762268de.json 409 重试 1（自举或并发写入）
+回执 6b5c762268de exit 0 
+wait 605e404925e1 → timeout（21268ms，it-sig）
+回执 605e404925e1 exit 124 
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+spawn e92142dc0cd4 timeout 90s / workspace scratch / jobs 1 →
+回执 e92142dc0cd4 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+spawn 659a17d5904d timeout 900s / workspace main / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 659a17d5904d exit 0 
+spawn 78e40a0134dd timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put out/78e40a0134dd.json 409 重试 1（自举或并发写入）
+回执 78e40a0134dd exit 1 
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 63623115d4a3 timeout 900s / workspace main / jobs 1 →
+回执 63623115d4a3 exit 0 
+spawn 61618856aa52 timeout 90s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put ack/abcaf293931f.json 409 重试 1（自举或并发写入）
+spawn abcaf293931f timeout 900s / workspace main / jobs 2 →
+回执 61618856aa52 exit 0 
+put out/abcaf293931f.json 409 重试 1（自举或并发写入）
+回执 abcaf293931f exit 0 
+spawn b47cdb673fe0 timeout 900s / workspace main / jobs 1 →
+put out/b47cdb673fe0.json 409 重试 1（自举或并发写入）
+put out.json 409 重试 1（自举或并发写入）
+回执 b47cdb673fe0 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 3bc299acdb1e timeout 300s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+put out/3bc299acdb1e.json 409 重试 1（自举或并发写入）
+回执 3bc299acdb1e exit 0 
+put ack/e0c076005041.json 409 重试 1（自举或并发写入）
+spawn e0c076005041 timeout 90s / workspace scratch / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+put out/e0c076005041.json 409 重试 1（自举或并发写入）
+回执 e0c076005041 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn c23e0a2e7b13 timeout 90s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+put out.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 c23e0a2e7b13 exit 0 
+put ack/6fb86c7fbc05.json 409 重试 1（自举或并发写入）
+spawn 6fb86c7fbc05 timeout 900s / workspace main / jobs 1 →
+回执 6fb86c7fbc05 exit 0 
+spawn 480a12c08b0e timeout 90s / workspace scratch / jobs 1 →
+回执 480a12c08b0e exit 0 
+spawn b9c28a13e992 timeout 2s / workspace main / jobs 1 →
+回执 b9c28a13e992 exit 124 
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+spawn 5b7042f94b8c timeout 90s / workspace main / jobs 1 →
+spawn 483a08b29686 timeout 90s / workspace main / jobs 2 →
+回执 5b7042f94b8c exit 0 
+put out/483a08b29686.json 409 重试 1（自举或并发写入）
+回执 483a08b29686 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+put ack/2c518762c704.json 409 重试 1（自举或并发写入）
+spawn 2c518762c704 timeout 90s / workspace main / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put ack/f9b3980fbfba.json 409 重试 1（自举或并发写入）
+spawn f9b3980fbfba timeout 900s / workspace main / jobs 2 →
+put out/f9b3980fbfba.json 409 重试 1（自举或并发写入）
+回执 f9b3980fbfba exit 0 
+put out/ef7f30f43406.json 409 重试 1（自举或并发写入）
+回执 ef7f30f43406 exit 0 
+回执 2c518762c704 exit 137 
+put ack/broken.json 422 重试 1（自举或并发写入）
+spawn broken timeout 90s / workspace main / jobs 1 →
+spawn b98e0ca98899 timeout 900s / workspace scratch / jobs 2 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put out/broken.json 422 重试 1（自举或并发写入）
+回执 broken exit 0 
+回执 b98e0ca98899 exit 2 
+put ack/93fbacf909eb.json 409 重试 1（自举或并发写入）
+spawn 93fbacf909eb timeout 90s / workspace scratch / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）
+put out/93fbacf909eb.json 409 重试 1（自举或并发写入）
+回执 93fbacf909eb exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 4 次 / 30s）
+put ack/5ede0b5c2245.json 409 重试 1（自举或并发写入）
+spawn 5ede0b5c2245 timeout 900s / workspace main / jobs 1 →
+spawn a3d7e95757ae timeout 90s / workspace main / jobs 2 →
+回执 5ede0b5c2245 exit 2 
+put cmd.json 409 重试 1（自举或并发写入）
+spawn 759201cafa82 timeout 90s / workspace scratch / jobs 2 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+回执 a3d7e95757ae exit 0 
+put out/759201cafa82.json 409 重试 1（自举或并发写入）
+回执 759201cafa82 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 5f84d4df3b25 timeout 90s / workspace main / jobs 1 →
+put ack/86bc5d9b5395.json 409 重试 1（自举或并发写入）
+spawn 86bc5d9b5395 timeout 900s / workspace main / jobs 2 →
+put out/86bc5d9b5395.json 409 重试 1（自举或并发写入）
+回执 86bc5d9b5395 exit 0 
+回执 5f84d4df3b25 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+put handover.json 409 重试 1（自举或并发写入）
+交接形状（承接方写）: from 53295471263 → to 53296657785 / 门闩 ["main", "rust-build", "zela-web"]
+put lease.json 409 重试 1（自举或并发写入）
+handover 写出：仍在旧 Runner 执行的命令（交给 epoch 4）
+lease 已转给新 run，停止接新命令，收尾后正常退出
+put heartbeat.json 失败 409 {"message":"is at fee6b48eb1b03ed2b67262ca4760dc529f692630 but expected a842c31c5e4a53aeba18efeb27ba0290540abf1c","documentation_url":"https://docs.github.com/r
+spawn 342e704dacd1 timeout 90s / workspace scratch / jobs 1 →
+spawn f895213961a3 timeout 900s / workspace main / jobs 2 →
