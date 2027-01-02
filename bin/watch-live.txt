@@ -18,3 +18,5 @@ put out/1189e5c0f7ec.json 422 重试 1（自举或并发写入）
 put out.json 422 重试 1（自举或并发写入）
 回执 1189e5c0f7ec exit 1 
 put jobs.json 422 重试 1（自举或并发写入）
+spawn 43b5b1f503fb timeout 900s / workspace main / jobs 1 →
+put cmd.json 422 重试 1（自举或并发写入）
