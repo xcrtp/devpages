@@ -1,1 +1,1 @@
-{"schema":"hub-jobs/1","epoch":3,"run_id":"53295471263","count":0,"default_timeout":90,"at":"2027-01-02T12:13:27Z","jobs":[],"waiting":[{"nonce":"a6875df5424a","cmd":"","signal":"it-sig","elapsed_ms":57283,"timeout":60,"remaining_ms":2716,"wait":true}],"pending":[],"blocked_workspaces":"","blocked_reason":"","waiting_run":""}
+{"schema":"hub-jobs/1","epoch":3,"run_id":"53295471263","count":0,"default_timeout":90,"at":"2027-01-02T12:13:35Z","jobs":[],"waiting":[],"pending":[],"blocked_workspaces":"","blocked_reason":"","waiting_run":""}
