@@ -34,3 +34,15 @@ put jobs.json 409 重试 1（自举或并发写入）
 spawn 0b0b4a11c6dd timeout 900s / workspace scratch / jobs 1 →
 回执 0b0b4a11c6dd exit 0 
 spawn c8442bfc72b5 timeout 90s / workspace scratch / jobs 1 →
+put out.json 409 重试 1（自举或并发写入）
+回执 c8442bfc72b5 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn c0bbd39997a4 timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）
+回执 c0bbd39997a4 exit 1 
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 414aaffc4b87 timeout 90s / workspace scratch / jobs 1 →
+回执 414aaffc4b87 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）
+spawn e9de48061829 timeout 900s / workspace main / jobs 1 →
+回执 e9de48061829 exit 0 
