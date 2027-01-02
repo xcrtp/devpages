@@ -28,3 +28,11 @@ put cmd.json 422 重试 1（自举或并发写入）
 回执 b9cc63af070c exit 0 
 put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
 spawn 0dcbb1cc8f18 timeout 90s / workspace scratch / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
+spawn 51ddefae021a timeout 90s / workspace scratch / jobs 2 →
+回执 0dcbb1cc8f18 exit 0 
+回执 51ddefae021a exit 0 
+put ack/9472fbbd216b.json 409 重试 1（自举或并发写入）
+spawn 9472fbbd216b timeout 90s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
