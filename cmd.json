@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"36c0d17428c9","cmd":"echo ===done; grep -c FINISH3_DONE /tmp/finish3.log; echo ===stage; grep -a "^=== " /tmp/finish3.log | tail -7; echo ===tail; tail -8 /tmp/finish3.log | cut -c1-170; echo ===apk; ls -lh /tmp/zela-studio.apk 2>/dev/null","cwd":".","timeout":900,"workspace":"scratch"}
+{"schema":"hub-cmd/1","nonce":"038f4209c22c","cmd":"echo ===tail; tail -18 /tmp/finish3.log | cut -c1-170; echo ===apk; ls -lh /tmp/zela-studio.apk 2>/dev/null; echo ===done; tail -3 /tmp/finish3.log","cwd":".","timeout":900,"workspace":"scratch"}
