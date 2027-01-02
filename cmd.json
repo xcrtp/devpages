@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"2bf3191b36aa","cmd":"U=https://cluster-bus-savings-prayer.trycloudflare.com; timeout 30 curl -s -o /dev/null -w "page=%{http_code} size=%{size_download}\n" $U/download.html; timeout 90 curl -s -o /dev/null -w "apk=%{http_code} type=%{content_type} size=%{size_download}\n" $U/zela-studio.apk; timeout 30 curl -s -o /dev/null -w "index=%{http_code}\n" $U/index.html","cwd":".","timeout":900,"workspace":"main"}
+{"schema":"hub-cmd/1","nonce":"7ca7031d2706","cmd":"","cwd":".","timeout":300,"workspace":"scratch","put":"zela-git.tar.gz"}
