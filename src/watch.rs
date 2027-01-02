@@ -174,6 +174,13 @@ fn sha12_bytes(b: &[u8]) -> String {
 }
 
 // ── HTTP：curl 子进程，body 走 stdin 避开 ARG_MAX ────────────────────
+// kill 精细管理：执行线程每 50ms 查一次，命中即杀进程组；不再靠改 State 副本的 timeout。
+static KILLED: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+fn killed(n: &str) -> bool { KILLED.lock().unwrap().contains(n) }
+fn mark_killed(n: &str) { KILLED.lock().unwrap().insert(n.into()); }
+fn clear_killed(n: &str) { KILLED.lock().unwrap().remove(n); }
+
 static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 fn curl(method: &str, url: &str, body: Option<&str>, extra: &[&str], timeout: u64) -> (u16, String, String) {
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -287,7 +294,7 @@ struct Job { nonce: String, cmd: String, workspace: String, started: f64, timeou
 struct State {
     jobs: Vec<Job>, pending: VecDeque<(String, String)>, blocked: Vec<String>, waiting_run: String,
     epoch: u64, mine: bool, quit: bool, handover_done: bool, seen: Vec<String>,
-    seen_handover: String, default_timeout: u64,
+    seen_handover: String, prev_run: String, default_timeout: u64,
 }
 type Shared = Arc<Mutex<State>>;
 
@@ -313,6 +320,25 @@ fn workspace_of(shape: &str) -> String {
     let cwd = { let c = json_str(shape, "cwd"); if c.is_empty() { ".".into() } else { c } };
     ws_match(&ws_seg(), &cwd, &json_str(shape, "cmd"))
 }
+/// 门闩域：可能写工作缓存路径的 workspace。
+/// 取 config 的 default，加所有带 cwd 约束的规则的 workspace；纯 cmd 规则（如 echo→scratch）不进门闩。
+fn handover_domains() -> Vec<String> { handover_domains_from(&ws_seg()) }
+fn handover_domains_from(seg: &str) -> Vec<String> {
+    let mut o = vec![];
+    let d = json_str(&seg, "default"); o.push(if d.is_empty() { "main".into() } else { d });
+    for r in json_objs(&seg, "rules") {
+        if !json_str(&r, "cwd").is_empty() {
+            let w = json_str(&r, "workspace"); if !w.is_empty() && !o.contains(&w) { o.push(w); }
+        }
+    }
+    o
+}
+/// 当前 lease 的承接方（新 run），用于 handover 的 to_run/to_epoch。
+fn lease_holder() -> (String, u64) {
+    if let Some((c, _)) = get_shape("lease.json") {
+        (json_str(&c, "run_id"), json_scalar(&c, "epoch").parse::<u64>().unwrap_or(0))
+    } else { (String::new(), 0) }
+}
 fn run_status(rid: &str) -> String {
     let r = api("GET", &format!("actions/runs/{}", rid), None);
     if r.0 == 200 { json_str(&r.1, "status") } else { String::new() }
@@ -327,8 +353,14 @@ fn lease_take(st: &Shared) {
         let obj = format!("{{\"schema\":\"hub-lease/1\",\"session\":\"{}\",\"epoch\":{},\"run_id\":\"{}\",\"at\":\"{}\",\"handover\":[]}}",
             esc(&v("SESSION")), epoch, esc(&run_id), iso());
         if put_bytes("lease.json", obj.as_bytes()) {
-            let mut s = st.lock().unwrap(); s.epoch = epoch; s.mine = true;
-            println!("lease 取得 epoch {} run {}", epoch, run_id); return;
+            let mut s = st.lock().unwrap(); s.epoch = epoch; s.mine = true; drop(s);
+            println!("lease 取得 epoch {} run {}", epoch, run_id);
+            // 只记前任；交接形状优先由旧 run 写（带真实 jobs），缺失时 gate_watch 再补。
+            if !cur.is_empty() {
+                let from = json_str(&cur, "run_id");
+                if !from.is_empty() && from != run_id { st.lock().unwrap().prev_run = from; }
+            }
+            return;
         }
         log_throttle("lease:fail", "lease 写入未成功，稍后重试");
         thread::sleep(Duration::from_millis(600));
@@ -370,39 +402,56 @@ fn jobs_dump(st: &Shared) {
 }
 
 fn write_handover(st: &Shared) {
+    let (to_run, to_epoch) = lease_holder();
+    // 旧 run 让位：以自己为 from、承接方为 to；jobs 带真实在跑命令。
+    write_handover_by(st, &v("RUN_ID"), to_epoch, &to_run);
+    if let Some((cur, _)) = get_shape("lease.json") { put_bytes("lease.json", cur.as_bytes()); }
+    println!("handover 写出：仍在旧 Runner 执行的命令（交给 epoch {}）", to_epoch);
+}
+
+/// 只认「本次替换」的交接形状：to_epoch/to_run 必须指向自己，杜绝读到陈旧 handover。
+fn gate_shape(ep: u64) -> Option<(Vec<String>, String, String)> {
+    let (cur, _) = get_shape("handover.json")?;
+    if json_scalar(&cur, "to_epoch").parse::<u64>().unwrap_or(0) != ep
+        || json_str(&cur, "to_run") != v("RUN_ID") { return None; }
+    let ws = json_arr(&cur, "workspaces"); let rid = json_str(&cur, "from_run");
+    if ws.is_empty() || rid.is_empty() || rid == v("RUN_ID") { return None; }
+    Some((ws, rid, format!("{}:{}", json_scalar(&cur,"to_epoch"), rid)))
+}
+/// 由承接方写交接形状：to_* 指向本次替换，门闩域稳定，不依赖在跑任务。
+fn write_handover_by(st: &Shared, from_run: &str, to_epoch: u64, to_run: &str) {
     let s = st.lock().unwrap();
     let items: Vec<String> = s.jobs.iter().map(|j| {
         let el = now() - j.started;
         format!("{{\"nonce\":\"{}\",\"cmd\":\"{}\",\"elapsed_ms\":{},\"remaining_ms\":{},\"run_id\":\"{}\"}}",
             esc(&j.nonce), esc(&j.cmd), (el*1000.0) as u64,
-            ((j.timeout as f64 - el).max(0.0)*1000.0) as u64, esc(&v("RUN_ID")))
+            ((j.timeout as f64 - el).max(0.0)*1000.0) as u64, esc(from_run))
     }).collect();
-    let ws: Vec<String> = s.jobs.iter().map(|j| format!("\"{}\"", esc(&j.workspace))).collect();
-    let mut wsu = ws.clone(); wsu.sort(); wsu.dedup();
-    let obj = format!("{{\"schema\":\"hub-handover/1\",\"from_epoch\":{},\"from_run\":\"{}\",\"at\":\"{}\",\"jobs\":[{}],\"workspaces\":[{}],\"cache_key\":\"{}\"}}",
-        s.epoch, esc(&v("RUN_ID")), iso(), items.join(","), wsu.join(","),
+    let from_epoch = s.epoch; drop(s);
+    let wsu = handover_domains();
+    let wsj: Vec<String> = wsu.iter().map(|w| format!("\"{}\"", esc(w))).collect();
+    let obj = format!("{{\"schema\":\"hub-handover/1\",\"from_epoch\":{},\"from_run\":\"{}\",\"to_epoch\":{},\"to_run\":\"{}\",\"at\":\"{}\",\"jobs\":[{}],\"workspaces\":[{}],\"cache_key\":\"{}\"}}",
+        from_epoch, esc(from_run), to_epoch, esc(to_run), iso(), items.join(","), wsj.join(","),
         esc(&fs::read_to_string("/tmp/work-cache-key").unwrap_or_default().trim().to_string()));
-    let epoch = s.epoch; drop(s);
     put_content("handover.json", &obj);
-    if let Some((cur, _)) = get_shape("lease.json") { put_bytes("lease.json", cur.as_bytes()); }
-    println!("handover 写出：仍在旧 Runner 执行的命令 {} 条（epoch {}）", items.len(), epoch);
+    println!("交接形状（承接方写）: from {} → to {} / 门闩 {:?}", from_run, to_run, wsu);
 }
-
 fn gate_init(st: &Shared) {
-    let Some((cur, _)) = get_shape("handover.json") else { return; };
-    let ws = json_arr(&cur, "workspaces"); let rid = json_str(&cur, "from_run");
-    if ws.is_empty() || rid.is_empty() { return; }
-    let mut s = st.lock().unwrap(); s.blocked = ws; s.waiting_run = rid.clone(); s.seen_handover = format!("{}:{}", json_scalar(&cur,"from_epoch"), rid);
+    let ep = st.lock().unwrap().epoch;
+    let Some((ws, rid, tag)) = gate_shape(ep) else { return; };
+    let mut s = st.lock().unwrap(); s.blocked = ws; s.waiting_run = rid.clone(); s.seen_handover = tag;
     println!("交接门闩: {:?} 等旧 run {} post-save", s.blocked, rid);
 }
 fn gate_watch(st: &Shared) {
-    let s = st.lock().unwrap(); let busy = !s.blocked.is_empty(); let ep = s.epoch; let seen = s.seen_handover.clone(); drop(s);
+    let s = st.lock().unwrap(); let busy = !s.blocked.is_empty(); let ep = s.epoch;
+    let seen = s.seen_handover.clone(); let prev = s.prev_run.clone(); drop(s);
     if busy { return; }
-    let Some((cur, _)) = get_shape("handover.json") else { return; };
-    let tag = format!("{}:{}", json_scalar(&cur, "from_epoch"), json_str(&cur, "from_run"));
-    if tag == seen || json_scalar(&cur, "from_epoch").parse::<u64>().unwrap_or(0) + 1 != ep { return; }
-    let rid = json_str(&cur, "from_run"); let ws = json_arr(&cur, "workspaces");
-    if ws.is_empty() || run_status(&rid) == "completed" { return; }
+    if gate_shape(ep).is_none() && !prev.is_empty() {
+        // 旧 run 已空闲退出或尚未写 → 承接方补一份，门闩域仍有据可查。
+        write_handover_by(st, &prev, ep, &v("RUN_ID"));
+    }
+    let Some((ws, rid, tag)) = gate_shape(ep) else { return; };
+    if tag == seen || run_status(&rid) == "completed" { return; }
     let mut s = st.lock().unwrap(); s.blocked = ws; s.waiting_run = rid.clone(); s.seen_handover = tag;
     println!("延迟交接门闩: {:?} 等旧 run {}", s.blocked, rid);
 }
@@ -418,7 +467,7 @@ fn gate_release(st: &Shared, tx: &mpsc::Sender<(String, String)>) {
 
 // ── 命令执行 ────────────────────────────────────────────────────────
 fn bin_sha() -> String { let p = v("BIN_PATH"); if p.is_empty() { String::new() } else { sha12_file(&p) } }
-fn run_bash(cmd: &str, cwd: &str, timeout: u64) -> (i32, String, String) {
+fn run_bash(nonce: &str, cmd: &str, cwd: &str, timeout: u64) -> (i32, String, String) {
     let mut c = Command::new("setsid");
     c.args(["bash", "-c", cmd]).current_dir(if Path::new(cwd).is_dir() { cwd } else { "." })
         .stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
@@ -426,10 +475,12 @@ fn run_bash(cmd: &str, cwd: &str, timeout: u64) -> (i32, String, String) {
     let pid = ch.id(); let t0 = Instant::now(); let mut rc = 124;
     loop {
         match ch.try_wait() { Ok(Some(s)) => { rc = s.code().unwrap_or(1); break; }, _ => {} }
-        if t0.elapsed().as_secs_f64() > timeout as f64 {
+        let by_kill = killed(nonce);
+        if by_kill || t0.elapsed().as_secs_f64() > timeout as f64 {
             let _ = Command::new("kill").args(["-TERM", &format!("-{}", pid)]).stdout(Stdio::null()).stderr(Stdio::null()).status();
             thread::sleep(Duration::from_millis(200));
             let _ = Command::new("kill").args(["-KILL", &format!("-{}", pid)]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+            if by_kill { rc = 137; }
             break;
         }
         thread::sleep(Duration::from_millis(50));
@@ -437,7 +488,8 @@ fn run_bash(cmd: &str, cwd: &str, timeout: u64) -> (i32, String, String) {
     let o = ch.wait_with_output().ok();
     let out = o.as_ref().map(|x| String::from_utf8_lossy(&x.stdout).into_owned()).unwrap_or_default();
     let err = o.as_ref().map(|x| String::from_utf8_lossy(&x.stderr).into_owned()).unwrap_or_default();
-    (rc, out, if rc == 124 && err.is_empty() { "timeout".into() } else { err })
+    (rc, out, if rc == 124 && err.is_empty() { "timeout".into() }
+        else if rc == 137 && err.is_empty() { "killed".into() } else { err })
 }
 fn put_via_branch(raw: &[u8], name: &str) -> (bool, String) {
     let brn = format!("cache/{}-{}", v("SESSION"), &sha12_bytes(raw)[..6]);
@@ -457,20 +509,21 @@ fn put_via_branch(raw: &[u8], name: &str) -> (bool, String) {
 }
 fn execute_job(st: Shared, tx: mpsc::Sender<(String, String)>, j: Job) {
     let t0 = Instant::now(); let shape = j.shape.clone();
+    clear_killed(&j.nonce);
     let cwd = { let c = json_str(&shape, "cwd"); if c.is_empty() { ".".into() } else { c } };
     let (mut rc, mut out, mut err, mut step_readouts) = (0, String::new(), String::new(), Vec::<String>::new());
     let steps = json_objs(&shape, "steps");
     if !steps.is_empty() {
         let mut outs = vec![]; let mut errs = vec![];
         for s in &steps {
-            let c = json_str(s, "cmd"); let (r, o, e) = run_bash(&c, &cwd, j.timeout);
+            let c = json_str(s, "cmd"); let (r, o, e) = run_bash(&j.nonce, &c, &cwd, j.timeout);
             outs.push(o); errs.push(e);
             step_readouts.push(format!("{{\"cmd\":\"{}\",\"exit_code\":{}}}", esc(&c), r));
             if r != 0 && json_scalar(&shape, "continue_on_error") != "true" { rc = r; break; }
         }
         out = outs.join("\n"); err = errs.join("\n");
     } else if !j.cmd.is_empty() {
-        let (r, o, e) = run_bash(&j.cmd, &cwd, j.timeout); rc = r; out = o; err = e;
+        let (r, o, e) = run_bash(&j.nonce, &j.cmd, &cwd, j.timeout); rc = r; out = o; err = e;
     }
     let up = json_obj_seg(&shape, "upload");
     if !up.is_empty() {
@@ -533,7 +586,7 @@ fn main() {
     let idle = v("IDLE_MIN").parse::<u64>().unwrap_or(20) * 60;
     let st: Shared = Arc::new(Mutex::new(State { jobs: vec![], pending: VecDeque::new(), blocked: vec![],
         waiting_run: String::new(), epoch: 0, mine: false, quit: false, handover_done: false,
-        seen: vec![], seen_handover: String::new(), default_timeout }));
+        seen: vec![], seen_handover: String::new(), prev_run: String::new(), default_timeout }));
     println!("阶段: bootstrap"); bootstrap(&st);
     println!("阶段: lease_take"); lease_take(&st);
     println!("阶段: gate_init"); gate_init(&st);
@@ -572,12 +625,10 @@ fn main() {
                             let k = json_str(&shape, "kill");
                             let found = { let s = st.lock().unwrap(); s.jobs.iter().any(|j| j.nonce == k) };
                             if found {
-                                // 标 killed：执行线程由 timeout 通道收尾，回执由 kill 形状立即给出
+                                // 真 kill：共享集合，执行线程 50ms 内 killpg 进程组。
+                                mark_killed(&k);
                                 let rd = format!("{{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"{}\",\"exit_code\":0,\"stdout\":\"killed {}\",\"stderr\":\"\",\"elapsed_ms\":0}}", n, k);
                                 readout(&n, &rd);
-                                // 通过 timeout=0 让执行线程立即被杀（近似精细管理）
-                                let mut s = st.lock().unwrap();
-                                if let Some(j) = s.jobs.iter_mut().find(|j| j.nonce == k) { j.timeout = 0; }
                             } else { readout(&n, &format!("{{\"schema\":\"hub-cmd-readout/1\",\"nonce\":\"{}\",\"exit_code\":2,\"stdout\":\"\",\"stderr\":\"no such job {}\",\"elapsed_ms\":0}}", n, k)); }
                         } else {
                             let ws = workspace_of(&shape);
@@ -659,6 +710,19 @@ mod tests {
         assert_eq!(ws_match(SEG, ".", "sleep 20"), "main");
         assert_eq!(ws_match(SEG, "lib", "cargo test"), "main");
         assert_eq!(ws_match("", ".", "echo ok"), "main");
+    }
+    #[test] fn 门闩域_含default与cwd规则_不含纯cmd规则() {
+        let d = handover_domains_from(SEG);
+        assert_eq!(d[0], "main");
+        assert!(d.contains(&"rust-build".into()));
+        assert!(d.contains(&"zela-web".into()));
+        assert!(!d.contains(&"scratch".into()), "纯 cmd 规则不该进门闩: {:?}", d);
+    }
+    #[test] fn killed集合_标记与清理() {
+        let n = "unit-kill-1";
+        clear_killed(n); assert!(!killed(n));
+        mark_killed(n); assert!(killed(n));
+        clear_killed(n); assert!(!killed(n));
     }
     #[test] fn 显式_workspace_优先于规则() {
         let _ = SEG;
