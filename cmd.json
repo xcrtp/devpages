@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"cb9625233c14","cmd":"cd src && cargo build --release --offline --bin loom --manifest-path Cargo.toml --target x86_64-unknown-linux-musl 2>&1 | tail -3; sha256sum target/x86_64-unknown-linux-musl/release/loom | cut -c1-12","cwd":".","timeout":900}
+{"schema":"hub-cmd/1","nonce":"6e540d7b4e04","cmd":"","cwd":".","timeout":300,"workspace":"scratch","put":"src/target/x86_64-unknown-linux-musl/release/loom"}
