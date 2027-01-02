@@ -84,3 +84,11 @@ spawn 5fdd3be0e752 timeout 900s / workspace main / jobs 1 →
 put cmd.json 409 重试 1（自举或并发写入）
 put out.json 409 重试 1（自举或并发写入）
 回执 5fdd3be0e752 exit 2 
+put heartbeat.json 409 重试 1（自举或并发写入）
+交接形状（承接方写）: from 53296844742 → to 53297489442 / 门闩 ["main", "rust-build", "zela-web"]
+put lease.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+handover 写出：仍在旧 Runner 执行的命令（交给 epoch 6）
+lease 已转给新 run，停止接新命令，收尾后正常退出
+put handover.json 409 重试 1（自举或并发写入）
+交接形状（承接方写）: from 53296657785 → to 53296844742 / 门闩 ["main", "rust-build", "zela-web"]
+put jobs.json 409 重试 1（自举或并发写入）
