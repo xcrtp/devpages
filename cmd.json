@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"607aa2096ed5","cmd":"echo FINAL-OK","cwd":".","timeout":90,"workspace":"scratch"}
+{"schema":"hub-cmd/1","nonce":"e94726e90632","cmd":"","cwd":".","timeout":15,"workspace":"scratch","wait":{"signal":"final-sig","since":0}}
