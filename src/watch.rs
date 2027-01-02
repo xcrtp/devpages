@@ -416,7 +416,8 @@ fn gate_shape(ep: u64) -> Option<(Vec<String>, String, String)> {
         || json_str(&cur, "to_run") != v("RUN_ID") { return None; }
     let ws = json_arr(&cur, "workspaces"); let rid = json_str(&cur, "from_run");
     if ws.is_empty() || rid.is_empty() || rid == v("RUN_ID") { return None; }
-    Some((ws, rid, format!("{}:{}", json_scalar(&cur,"to_epoch"), rid)))
+    let tag = format!("{}:{}", json_scalar(&cur,"to_epoch"), rid);
+    Some((ws, rid, tag))
 }
 /// 由承接方写交接形状：to_* 指向本次替换，门闩域稳定，不依赖在跑任务。
 fn write_handover_by(st: &Shared, from_run: &str, to_epoch: u64, to_run: &str) {
