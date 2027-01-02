@@ -77,3 +77,9 @@ spawn 318e5d5a79c9 timeout 900s / workspace main / jobs 1 →
 put out/318e5d5a79c9.json 409 重试 1（自举或并发写入）
 回执 318e5d5a79c9 exit 0 
 put jobs.json 409 重试 1（自举或并发写入）
+put jobs.json 409 重试 1（自举或并发写入）
+spawn 74e73173dca0 timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put out.json 409 重试 1（自举或并发写入）
+回执 74e73173dca0 exit 0 
