@@ -93,3 +93,7 @@ spawn b3350cc26e76 timeout 900s / workspace main / jobs 1 →
 put out/b3350cc26e76.json 409 重试 1（自举或并发写入）
 回执 b3350cc26e76 exit 0 
 put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn 7ab397312241 timeout 900s / workspace main / jobs 1 →
+put cmd.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+回执 7ab397312241 exit 2 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 3 次 / 30s）
