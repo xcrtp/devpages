@@ -69,3 +69,18 @@ put ack/cfd610a7caf3.json 409 重试 1（自举或并发写入）
 spawn cfd610a7caf3 timeout 90s / workspace main / jobs 1 →
 put cmd.json 409 重试 1（自举或并发写入）
 spawn 3835190d65a7 timeout 90s / workspace main / jobs 2 →
+put out.json 409 重试 1（自举或并发写入）
+回执 cfd610a7caf3 exit 0 
+回执 3835190d65a7 exit 0 
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
+put ack/2fd000d21687.json 409 重试 1（自举或并发写入）
+spawn 2fd000d21687 timeout 90s / workspace main / jobs 1 →
+put ack/843a7d2b3512.json 409 重试 1（自举或并发写入）
+回执 843a7d2b3512 exit 0 
+回执 2fd000d21687 exit 137 
+put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+spawn broken timeout 90s / workspace main / jobs 1 →
+put out/broken.json 409 重试 1（自举或并发写入）
+回执 broken exit 0 
+spawn 452e5641efb1 timeout 90s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 2 次 / 30s）
