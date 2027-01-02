@@ -100,3 +100,4 @@ put jobs.json 409 重试 1（自举或并发写入）
 put ack/b72d5c2db529.json 409 重试 1（自举或并发写入）
 spawn b72d5c2db529 timeout 900s / workspace main / jobs 1 →
 回执 b72d5c2db529 exit 0 
+put jobs.json 409 重试 1（自举或并发写入）
