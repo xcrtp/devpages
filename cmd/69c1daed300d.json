@@ -1,1 +1,0 @@
-{"schema":"hub-cmd/1","nonce":"69c1daed300d","cmd":"echo RUNNER_OK; date -u; echo ===CWD; ls -lh /home/runner/work/devpages/devpages/ 2>/dev/null | head -25; echo ===TMP; ls /tmp/zela 2>/dev/null | head; echo ===BUN; command -v bun || true; echo ===TUNNEL; cat /tmp/zela_tunnel.txt 2>/dev/null","cwd":".","timeout":90,"workspace":"scratch"}
