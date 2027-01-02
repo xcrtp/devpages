@@ -77,3 +77,7 @@ put out/78e40a0134dd.json 409 重试 1（自举或并发写入）
 回执 78e40a0134dd exit 1 
 put jobs.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
 spawn 63623115d4a3 timeout 900s / workspace main / jobs 1 →
+回执 63623115d4a3 exit 0 
+spawn 61618856aa52 timeout 90s / workspace scratch / jobs 1 →
+put heartbeat.json 409 重试 1（自举或并发写入）（同类已抑制 1 次 / 30s）
+put ack/abcaf293931f.json 409 重试 1（自举或并发写入）
