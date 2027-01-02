@@ -1,1 +1,1 @@
-{"schema":"hub-cmd/1","nonce":"broken
+{"schema":"hub-cmd/1","nonce":"452e5641efb1","cmd":"echo ALIVE-AFTER-BROKEN","cwd":".","timeout":90,"workspace":"scratch"}
