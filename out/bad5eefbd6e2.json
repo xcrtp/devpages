@@ -1,0 +1,1 @@
+{"schema":"hub-cmd-readout/1","nonce":"bad5eefbd6e2","exit_code":0,"stdout":"manual_probe_ok=1798876892\n","stderr":"","elapsed_ms":51,"bin_sha12":"","runner":"Linux","cache_hit":"","cache_matched_key":"","work_cache_hit":"true","work_cache_key":"","work_cache_registry_key":"39973004ccc2","run_id":"53269489842","epoch":1,"timeout":90,"workspace":"scratch"}
