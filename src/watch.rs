@@ -130,9 +130,7 @@ fn drain_inbox(st: &Shared, tx: &mpsc::Sender<(String, String)>) {
         let name = json_str(&o, "name");
         if !name.ends_with(".json") { continue; }
         let n = name.trim_end_matches(".json").to_string();
-        let seen = { let mut s = st.lock().unwrap(); let yes = s.seen.contains(&n);
-            if !yes { s.seen.push(n.clone()); } yes };
-        if seen { continue; }
+        // 去重只在 handle_shape 里做一次，避免双重标记导致命令永不被受理。
         let (c, sh, sha) = get_content(&format!("cmd/{}", name));
         if c == 200 {
             let shape = String::from_utf8_lossy(&sh).into_owned();
