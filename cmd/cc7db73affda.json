@@ -1,0 +1,1 @@
+{"schema":"hub-cmd/1","nonce":"cc7db73affda","cmd":"echo ===tail; tail -20 /tmp/finish5.log | cut -c1-170; echo ===done; tail -3 /tmp/finish5.log","cwd":".","timeout":900,"workspace":"scratch"}
